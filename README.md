@@ -1,10 +1,24 @@
 # MegaMoK
 
-Inspired by DeepSeek’s MegaMoE, Mixture-of-Kittens (MoK) and SonicMoE, MegaMoK brings a BF16 MoE training megakernel to Megatron-LM through its existing MoK backend. On NVIDIA Blackwell, the default forward kernel fuses token dispatch, SwiGLU expert computation and output combine. Each peer GPU pulls a token once over NVLink even when several of its experts need it. Backward computes gradients for tokens, router weights and expert weights.
+MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by DeepSeek’s MegaMoE, Mixture-of-Kittens (MoK) and SonicMoE. Megatron-LM installations that already use MoK can switch to MegaMoK through the same Python interface.
 
-![MegaMoK expert-parallel training architecture](docs/architecture.svg)
+![Warp roles in the default 16-warp MegaMoK forward CTA on B300](docs/forward-warps.svg)
 
-## Build and install
+[Edit the warp diagram](docs/forward-warps.drawio)
+
+- **Forward** — Fuse token dispatch, SwiGLU expert computation and output combine in the default kernel. A peer pulls each token once over NVLink, even if several local experts need it.
+- **Backward** — Compute gradients for the input tokens, router weights and expert weights.
+
+<details>
+<summary>Expert-parallel training architecture</summary>
+
+![Expert-parallel routing, forward computation and gradient flow](docs/architecture.svg)
+
+</details>
+
+## Quick start
+
+### 1. Check the environment
 
 - **Software**
   - Linux, Python 3.12+ with development headers, and CUDA-enabled PyTorch 2.10 or later in the 2.x series.
@@ -13,44 +27,51 @@ Inspired by DeepSeek’s MegaMoE, Mixture-of-Kittens (MoK) and SonicMoE, MegaMoK
   - NVIDIA B200 (SM100) or B300 (SM103).
   - For the EP8 example, eight GPUs in one NVLink domain.
 
+### 2. Build the wheel
+
 ```bash
 git clone --recurse-submodules https://github.com/alan-hpc/megamok.git
 cd megamok
 python -m pip install 'setuptools>=80' wheel ninja
 PYTHON=python ./build.sh
-python -m pip install --no-deps dist/megamok-*.whl
 ```
 
-- **Source checkout** — The clone includes CUTLASS v4.5.1 in `3rdparty/cutlass`. For an existing checkout, run `git submodule update --init 3rdparty/cutlass`.
-- **Installed wheel** — CUTLASS and CuTe headers are bundled. Keep `nvcc` on `PATH` for the first run of each new layer shape.
+The recursive clone pins CUTLASS v4.5.1 in `3rdparty/cutlass`. To initialize it in an existing checkout, run `git submodule update --init 3rdparty/cutlass`.
+
+### 3. Install in the training environment
+
+- **Replacing MoK** — First run `python -m pip uninstall -y mixture-of-kittens` in the environment used by your Megatron launcher. Both distributions provide the `mok` package.
+- **Install the wheel** — From the MegaMoK checkout, run:
+
+  ```bash
+  python -m pip install --force-reinstall --no-deps dist/megamok-*.whl
+  ```
+
+- **First run** — The wheel includes CUTLASS and CuTe headers. Keep `nvcc` available to compile kernels for each new layer shape.
 
 ## Usage
 
-### Use the existing MoK backend in Megatron-LM
+### Megatron-LM with an existing MoK backend
 
-1. In a Megatron environment with a BF16 MoK integration, replace the distribution that provides `mok`. Run these commands from the MegaMoK checkout after building the wheel.
-
-   ```bash
-   python -m pip uninstall -y mixture-of-kittens
-   python -m pip install --force-reinstall --no-deps dist/megamok-*.whl
-   ```
-
-2. Verify the backend in the Python environment used by the training launcher.
+1. **Select MoK.** Keep `--moe-megakernel-backend mok` in your training command, or set `moe_megakernel_backend: mok` in YAML. The BF16 adapter uses grouped SwiGLU experts, a shared expert of the same width, fused gradient accumulation, and TP = expert TP = 1.
+2. **Check which package the launcher will load.** Run this from the Megatron checkout, in the training environment:
 
    ```bash
-   python -c "import mok; from mok import functional; assert mok.__implementation__ == 'megamok'; print(mok.__file__)"
+   python -c "import mok; assert mok.__implementation__ == 'megamok'; print(mok.__file__)"
    ```
 
-3. Launch your existing BF16 training job with its MoK backend selected. For integrations exposing `TransformerConfig.moe_megakernel_backend`, use `moe_megakernel_backend="mok"`. The wheel supplies `mok.functional.MoKConfig`, `build_schedule`, `forward` and `backward` under the original imports. Legacy communication-SM settings are accepted for compatibility. MegaMoK’s forward scheduling options are listed below.
+3. **Launch your training job** with its usual command. The adapter continues to call `mok.functional.MoKConfig`, `build_schedule`, `forward` and `backward`. MegaMoK accepts legacy communication-SM settings and uses the forward scheduling controls below.
 
-### Run one training step on eight GPUs
+### Standalone EP8 training step
+
+From the MegaMoK checkout:
 
 ```bash
 torchrun --standalone --nproc-per-node=8 examples/train_step.py
 ```
 
-- **Routing** — Build the expert-parallel schedule for top-2 routing.
-- **Training** — Run forward and backward, sum shared-expert gradients across ranks, then apply one SGD update. [Training example](examples/train_step.py)
+- **Route** — Build a top-2 schedule across eight ranks.
+- **Train** — Run forward and backward, sum shared-expert gradients across ranks, then apply one SGD update. [Training example](examples/train_step.py)
 
 ## Forward scheduling
 
@@ -74,6 +95,9 @@ MEGAMOK_EXTRA_DEFINES='-DMEGAMOK_USE_SCHEDULER_WARP=2 -DMEGAMOK_USE_ELASTIC_SM=1
 
 ## Validation
 
+- **Installation and Megatron integration on 8 × B300** — [Tested wheel revision](https://github.com/alan-hpc/megamok/commit/865ef794a77ea5bef9e373585305aa581bf8def8)
+  - **Wheel** — Built for SM103 with the pinned submodule. After installation outside the source tree, the native and MoK-compatible EP8 examples completed one SGD step with identical loss.
+  - **Megatron Core** — One BF16 MoE layer ran forward and autograd backward through the existing MoK adapter. All eight ranks produced finite input gradients and nonzero router, routed-expert and shared-expert weight gradients.
 - **BF16 reference on 8 × B300 (EP8)** — [Tested revision](https://github.com/alan-hpc/megamok/commit/c3eecfa1e82fa538e2bc22fa34bc6bb55d291d06)
   - **Workload** — 512 tokens per rank, hidden size 2,048, expert width 512, top-2 routing over 16 experts.
   - **Relative L1 error** — 0.371% for the output and at most 0.426% across eight gradients.
