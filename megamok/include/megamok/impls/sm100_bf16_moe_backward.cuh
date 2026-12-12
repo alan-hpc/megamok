@@ -1037,8 +1037,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_backward_im
             // DgradUp with the per-row combine, before its accumulator is ready: the destinations of the warp's
             // rows (lane l: the warp's row q = l + 32 m of the tile, see below)
             constexpr uint32_t kNumStoreBlocks = WG_BLOCK_M / STORE_BLOCK_M;
-            constexpr uint32_t kDstRowsPerLane = kNumStoreBlocks * (STORE_BLOCK_M / 8) * 2 / 32;
-            MEGAMOK_STATIC_ASSERT(kDstRowsPerLane >= 1 and kNumStoreBlocks * (STORE_BLOCK_M / 8) * 2 % 32 == 0, "Invalid split");
+            constexpr uint32_t kDstRowsPerWarp = kNumStoreBlocks * (STORE_BLOCK_M / 8) * 2;
+            constexpr uint32_t kDstRowsPerLane = (kDstRowsPerWarp + 31) / 32;
             const bool replay = t.phase == sched::BwdPhase::L1Replay;
             // Shared dX always goes straight to slot K; it has no dedup entry.
             const bool     local_dx  = replay or (not shared and
@@ -1053,28 +1053,31 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_backward_im
                 {
                     const uint32_t q         = lane_idx + 32 * m;   // store block q / 8, step (q % 8) / 2, half q % 2
                     const uint32_t row_in_wg = (q / 8) * STORE_BLOCK_M + (q % 8) / 2 * 8 + warp_idx_in_wg * 2 + q % 2;
-                    dst_peer[m]              = __ldg(schedule_peer_rank + meta_row0 + row_in_wg);
-                    dst_slot[m]              = static_cast<uint32_t>(__ldg(schedule_peer_token_idx + meta_row0 + row_in_wg));
+                    dst_peer[m] = q < kDstRowsPerWarp ? __ldg(schedule_peer_rank + meta_row0 + row_in_wg) : -1;
+                    dst_slot[m] = q < kDstRowsPerWarp ? static_cast<uint32_t>(__ldg(schedule_peer_token_idx + meta_row0 + row_in_wg)) : 0;
                 }
             }
             // One DgradUp tile per row block writes the rows' router-weight gradients (ds partials summed in order),
             // read once the block's DgradDown tiles are done
-            const bool writes_ds = not pre_reduce and t.phase == sched::BwdPhase::DgradUp and not shared and t.m_pair == 0 and cta_rank == 0 and
-                                   warp_idx_in_wg * 32 + lane_idx < WG_BLOCK_M;
-            int      ds_peer = -1;
-            uint32_t ds_slot = 0;
-            float    ds      = 0.0f;
-            if (writes_ds)
+            if (not pre_reduce and t.phase == sched::BwdPhase::DgradUp and not shared and
+                t.m_pair == 0 and cta_rank == 0)
             {
                 const uint32_t block = (t.row_begin + t.n_block * BLOCK_M) / BLOCK_M;
                 while (ptx::ld_acq(b1_done + scheduler.current_pass * kNumCounterBlocks + block) != kDgradDownTilesPerBlock)
                     ;
-                const uint32_t row = row0 + warp_idx_in_wg * 32 + lane_idx;
-                ds_peer            = __ldg(schedule_peer_rank + meta_row0 + warp_idx_in_wg * 32 + lane_idx);
-                ds_slot            = static_cast<uint32_t>(__ldg(schedule_peer_token_idx + meta_row0 + warp_idx_in_wg * 32 + lane_idx));
 #    pragma unroll
-                for (uint32_t b = 0; b < kNumIBlocks; ++b)
-                    ds += __ldcg(ds_parts + static_cast<uint64_t>(row) * kNumIBlocks + b);
+                for (uint32_t r = my_lane; r < WG_BLOCK_M; r += 128)
+                {
+                    const int peer = __ldg(schedule_peer_rank + meta_row0 + r);
+                    if (peer < 0)
+                        continue;
+                    const uint32_t slot = static_cast<uint32_t>(__ldg(schedule_peer_token_idx + meta_row0 + r));
+                    float ds = 0.0f;
+#    pragma unroll
+                    for (uint32_t b = 0; b < kNumIBlocks; ++b)
+                        ds += __ldcg(ds_parts + static_cast<uint64_t>(row0 + r) * kNumIBlocks + b);
+                    *sym_buffer.map(d_router_buffer.get_base_ptr<float>() + slot, static_cast<uint32_t>(peer)) = ds;
+                }
             }
 
             tmem_full_barriers[accum_stage_idx]->wait(accum_phase);
@@ -1173,7 +1176,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_backward_im
                 gu_chunk += kNumChunks;
                 // ds over the CTA's 128 i: the warps' sums of each row (lane l < 16 of chunk c: row c * 16 + T(l),
                 // T = bit-reversed l[3:0]) through the warpgroup's dx store tile (its gate / up chunks are consumed),
-                // then the 4 warps in order, one row per thread
+                // then the 4 warps in order for each of the warpgroup's rows
                 MEGAMOK_STATIC_ASSERT(4 * WG_BLOCK_M * sizeof(float) <= SMEM_GU_SLOT_SIZE, "ds partials per dx tile");
                 const auto smem_ds = reinterpret_cast<float*>(smem_cd + epilogue_wg_idx * SMEM_GU_SLOT_SIZE);
                 ptx::sync_aligned(128, kEpilogueWGBarrierStartIdx + epilogue_wg_idx);
@@ -1184,14 +1187,17 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_backward_im
                         smem_ds[warp_idx_in_wg * WG_BLOCK_M + c * kChunkCols + r] = ds_chunks[c];
                 }
                 ptx::sync_aligned(128, kEpilogueWGBarrierStartIdx + epilogue_wg_idx);
-                if (kNumChunks > 0 and not shared)
-                {   // the shared expert has no router weight
-                    const uint32_t r = warp_idx_in_wg * 32 + lane_idx;
-                    float sum = 0.0f;
+                if (not shared)
+                {
 #    pragma unroll
-                    for (uint32_t w = 0; w < 4; ++ w)
-                        sum += smem_ds[w * WG_BLOCK_M + r];
-                    ds_parts[static_cast<uint64_t>(row0 + r) * kNumIBlocks + i_block] = sum;
+                    for (uint32_t r = my_lane; r < WG_BLOCK_M; r += 128)
+                    {
+                        float sum = 0.0f;
+#    pragma unroll
+                        for (uint32_t w = 0; w < 4; ++w)
+                            sum += smem_ds[w * WG_BLOCK_M + r];
+                        ds_parts[static_cast<uint64_t>(row0 + r) * kNumIBlocks + i_block] = sum;
+                    }
                 }
                 ptx::sync_aligned(128, kEpilogueWGBarrierStartIdx + epilogue_wg_idx);
                 ptx::tcgen05_before_thread_sync();
@@ -1346,8 +1352,6 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_backward_im
                     asm volatile("fence.proxy.async.global;" ::: "memory");
                 }
                 __syncwarp();
-                if (writes_ds and ds_peer >= 0)
-                    *sym_buffer.map(d_router_buffer.get_base_ptr<float>() + ds_slot, static_cast<uint32_t>(ds_peer)) = ds;
                 // The block's count, for its pre-reduced / deferred combine and the replayed DgradDown (the per-row
                 // combine has no reader of it); either way the warpgroup's next tile reuses the shared-memory tiles
                 if (local_dx) {
