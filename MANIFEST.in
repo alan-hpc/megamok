@@ -1,0 +1,12 @@
+# Adapted and modified for MegaMoK from Mixture-of-Kittens (Apache-2.0).
+include Makefile
+include build.sh
+include build_metadata.py
+recursive-include csrc *.cpp *.cu *.cuh
+recursive-include megamok/include *
+recursive-include mok *.py
+include licenses/*
+recursive-include examples *.py
+recursive-include tests *.py *.cpp
+recursive-include benchmarks *.py
+include CONTRIBUTING.md

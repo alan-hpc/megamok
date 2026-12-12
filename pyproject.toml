@@ -1,0 +1,26 @@
+# Adapted and modified for MegaMoK from Mixture-of-Kittens (Apache-2.0).
+[build-system]
+requires = ["setuptools>=80", "torch>=2.10.0,<3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "megamok"
+version = "0.1.0"
+description = "MegaMoK: deterministic expert-parallel MoE layer kernels for NVIDIA Blackwell"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "licenses/*"]
+dependencies = ["torch>=2.10.0,<3", "ninja"]
+
+[project.optional-dependencies]
+test = ["pytest>=9,<10"]
+
+[tool.setuptools.packages.find]
+include = ["megamok*", "mok*"]
+
+[tool.setuptools.package-data]
+megamok = ["include/**/*"]
+
+[tool.uv]
+no-build-isolation = true

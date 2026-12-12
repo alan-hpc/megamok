@@ -1,0 +1,1 @@
+"""MegaMoK benchmarks"""

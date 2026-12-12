@@ -1,0 +1,22 @@
+# Artifacts
+*.o
+*.so
+*.a
+*.lib
+*.cubin
+*.fatbin
+*.ptx
+build/
+dist/
+*.egg-info/
+
+# Python
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+
+# Misc
+.DS_Store
+.vscode
+*.ncu-rep
