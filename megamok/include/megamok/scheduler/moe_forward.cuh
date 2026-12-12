@@ -4,6 +4,7 @@
 #include <megamok/common/math.cuh>
 #include <megamok/common/types.cuh>
 #include <megamok/layout/moe.cuh>
+#include <megamok/scheduler/forward_launch_phase.cuh>
 #include <megamok/ptx/ld_st.cuh>
 #include <megamok/ptx/utils.cuh>
 
@@ -75,6 +76,17 @@ struct MoEForwardScheduler
     uint32_t block_idx              = 0;
     uint32_t m_block_idx            = 0;
     uint32_t n_block_idx            = 0;
+
+#if MEGAMOK_STAGED_FORWARD
+    ForwardLaunchPhase launch_phase;
+    uint32_t launch_pass;
+
+    CUTLASS_DEVICE void set_launch_phase(ForwardLaunchPhase phase, uint32_t pass)
+    {
+        launch_phase = phase;
+        launch_pass = pass;
+    }
+#endif
 
     // Pre-cached per-expert token counts (filled during `for_each_block` init)
     // Layout: `stored_num_tokens_per_expert[i]` holds expert (i * 32 + lane_idx)'s count
@@ -276,7 +288,14 @@ struct MoEForwardScheduler
                 current_pool_block_offset = pool_block_offset;
                 m_block_idx               = local / num_n_blocks;
                 n_block_idx               = local % num_n_blocks;
-                func(phase, expert, num_k_blocks, m_block_idx, n_block_idx);
+#if MEGAMOK_STAGED_FORWARD
+                // A stream boundary separates the two GEMMs when static CTAs can
+                // execute in batches. A waiting FC2 cannot prevent its FC1 from launching.
+                if (current_pass == launch_pass &&
+                    ((phase == BlockPhase::Linear1 && launch_phase == ForwardLaunchPhase::ComputeL1) ||
+                     (phase == BlockPhase::Linear2 && launch_phase == ForwardLaunchPhase::ComputeL2)))
+#endif
+                    func(phase, expert, num_k_blocks, m_block_idx, n_block_idx);
                 next += kNumSMs;
             }
             base += count;
@@ -336,7 +355,15 @@ struct MoEForwardScheduler
                 wave_offset = this_end;
             }
 #endif
+#if MEGAMOK_STAGED_FORWARD
+            if (pass == launch_pass)
+            {
+                pass_end(pass);
+                return;
+            }
+#else
             pass_end(pass);
+#endif
             pass_row_begin += wave_offset * BLOCK_M;
             first = end;
         }

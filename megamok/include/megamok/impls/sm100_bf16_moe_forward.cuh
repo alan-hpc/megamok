@@ -130,8 +130,13 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                                                                                   const __grid_constant__ cute::TmaDescriptor tensor_map_shared_w1,           // [1, 2I, H] 5D
                                                                                   const __grid_constant__ cute::TmaDescriptor tensor_map_shared_w2,           // [H, I]
                                                                                   const __grid_constant__ cute::TmaDescriptor tensor_map_shared_hidden_out,   // [T, I] store
-                                                                                  const __grid_constant__ cute::TmaDescriptor tensor_map_shared_hidden_in)
-{   // [T, I] load
+                                                                                  const __grid_constant__ cute::TmaDescriptor tensor_map_shared_hidden_in   // [T, I] load
+#if MEGAMOK_STAGED_FORWARD
+                                                                                  , const sched::ForwardLaunchPhase launch_phase,
+                                                                                  const uint32_t launch_pass
+#endif
+)
+{
     // FP16-adapt: dropped 4 *_sf TMA descriptors (l1/l2 acts_sf, weights_sf) — BF16 has no scale factors.
 #if (defined(__CUDA_ARCH__) and (__CUDA_ARCH__ >= 1000)) or defined(__CLION_IDE__)
     using Barrier   = cutlass::arch::ClusterTransactionBarrier;
@@ -150,12 +155,40 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     const uint32_t warp_idx      = cutlass::canonical_warp_idx_sync();
     const uint32_t lane_idx      = ptx::get_lane_idx();
 
+#    if MEGAMOK_STAGED_FORWARD
+    const bool dispatch_phase = launch_phase == sched::ForwardLaunchPhase::Dispatch;
+    const bool compute_phase  = launch_phase == sched::ForwardLaunchPhase::Compute or
+                                launch_phase == sched::ForwardLaunchPhase::ComputeL1 or
+                                launch_phase == sched::ForwardLaunchPhase::ComputeL2;
+    const bool push_phase     = launch_phase == sched::ForwardLaunchPhase::Push;
+    const bool reduce_phase   = launch_phase == sched::ForwardLaunchPhase::Reduce;
+    uint32_t pass_first = 0, pass_end = 0, pass_row_begin = 0, pass_row_end = 0;
+    if (dispatch_phase or compute_phase)
+    {
+        // Stream order protects pool reuse. Each rank independently packs whole experts into its local passes.
+        for (uint32_t pass = 0;; ++pass)
+        {
+            if (pass_first == kNumExpertsPerRank)
+                return;
+            pass_end = sched::moe_pass_end<kNumMaxRows, kNumExpertsPerRank>(tokens_per_expert, pass_first);
+            for (uint32_t e = pass_first; e < pass_end; ++e)
+                pass_row_end += static_cast<uint32_t>(__ldg(tokens_per_expert + e));
+            if (pass == launch_pass)
+                break;
+            pass_first = pass_end;
+            pass_row_begin = pass_row_end;
+        }
+    }
+#    else
+    constexpr bool dispatch_phase = true, compute_phase = true, push_phase = true, reduce_phase = true;
+#    endif
+
     // [profiler] 5 warp-role tracks: 0=Dispatch 1=TMA-A 2=TMA-B 3=MMA 4=Epilogue
     constexpr uint32_t kProfNumGroups = 5;
     MEGAMOK_PROFILER_INIT(profiler_buffer, kProfNumGroups);
 
-    // Prefetch TMA descriptors at the very beginning
-    if (warp_idx == 0)
+    // The GEMM descriptors are used only during compute.
+    if (compute_phase and warp_idx == 0)
     {
         cute::prefetch_tma_descriptor(&tensor_map_l1_acts);
         cute::prefetch_tma_descriptor(&tensor_map_l1_weights);
@@ -228,11 +261,13 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     constexpr uint32_t kCombineModeOffset = kSymHeaderBytes - sizeof(uint32_t);
     MEGAMOK_STATIC_ASSERT(kCombineModeOffset >= layout::Workspace::kNumBarrierSignalBytes, "Invalid header");
     auto* const combine_mode = math::advance_ptr<uint32_t>(sym_buffer.get_base_ptr(), kCombineModeOffset);
+#    if !MEGAMOK_STAGED_FORWARD
     if (sm_idx == 0 and thread_idx == 0 and y_rows_arg != nullptr and not deferred_combine)
     {
         *combine_mode = y_rows != nullptr;
         __threadfence_system();
     }
+#    endif
 
     // BF16 data types
     using a_dtype_t = cutlass::bfloat16_t;   // FP16-adapt: was float_e4m3_t (FP8)
@@ -348,19 +383,26 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     auto* const task_ring = reinterpret_cast<sched::ForwardTaskRing*>(math::advance_ptr<uint8_t>(tmem_ptr_in_smem, 64));
 #    endif
 
-    // A cluster sync is essential for 2CTA tensor memory allocation
-    comm::cluster_sync_with_relaxed_arrive();
+#    if MEGAMOK_USE_SCHEDULER_WARP == 2
+    constexpr uint32_t clc_offset = math::constexpr_align(uint32_t(sizeof(sched::ForwardTaskRing)),
+                                                          uint32_t(alignof(sched::ForwardClcScratch)));
+    auto* const clc_scratch = math::advance_ptr<sched::ForwardClcScratch>(task_ring, clc_offset);
+#    endif
+
+    // Both CTAs must enter the cluster before allocating their shared TMEM columns.
+    if (compute_phase)
+        comm::cluster_sync_with_relaxed_arrive();
 
     // Initialization
-    if (warp_idx == 0)
+    if (not MEGAMOK_STAGED_FORWARD and warp_idx == 0)
     {
         // Clean shared memory
         if (cute::elect_one_sync())
             ptx::st_shared_bulk(smem_expert_count, kNumExperts * sizeof(uint32_t));
     }
-    else if (warp_idx == 1)
+    else if (warp_idx == 1 and (dispatch_phase or (push_phase and y_rows != nullptr and deferred_combine)))
     {
-// Init m-barriers for dispatch
+        // The deferred push reuses the dispatch warp's TMA slots.
 #    pragma unroll
         for (uint32_t i = lane_idx; i < kNumDispatchBarriers; i += 32)
             dispatch_barriers[i]->init(1);
@@ -369,7 +411,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     else if (warp_idx == 2)
     {
         // Init GEMM barriers
-        if (cute::elect_one_sync())
+        if (compute_phase and cute::elect_one_sync())
         {
 #    pragma unroll
             for (uint32_t i = 0; i < kNumStages; ++i)
@@ -386,24 +428,42 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                 // Arrive only at the leader CTA
                 tmem_empty_barriers[i]->init(2 * kNumEpilogueThreads);
             }
-#    pragma unroll
-            for (uint32_t i = 0; i < kNumEpilogueWarps * 2; ++i)
-                combine_barriers[i]->init(1);
 #    if MEGAMOK_USE_SCHEDULER_WARP
             // TMA-A, TMA-B, all epilogue warps and the leader CTA's MMA warp.
             task_ring->init(2 + kNumEpilogueWarps + uint32_t(is_leader_cta));
 #    endif
+#    if MEGAMOK_USE_SCHEDULER_WARP == 2
+            clc_scratch->init();
+#    endif
+        }
+        if (reduce_phase and cute::elect_one_sync())
+        {
+#    pragma unroll
+            for (uint32_t i = 0; i < kNumEpilogueWarps * 2; ++i)
+                combine_barriers[i]->init(1);
         }
         cutlass::arch::fence_barrier_init();
     }
-    else if (warp_idx == 3)
+    else if (compute_phase and warp_idx == 3)
     {
         // Allocate tensor memory
         Allocator().allocate(kNumTmemCols, tmem_ptr_in_smem);
     }
     // NOTES: Using `.relaxed` is allowed here since `fence_barrier_init` is `.release.cluster`,
     // and `barrier.cluster.wait.aligned` is by default `.acquire`
-    comm::cluster_sync_with_relaxed_arrive();
+    if (compute_phase)
+        comm::cluster_sync_with_relaxed_arrive();
+    else
+        __syncthreads();
+
+    // A co-resident kernel can already own TMEM columns on these SMs.
+    const auto accumulator_base = [&]() -> uint32_t {
+#    if MEGAMOK_STAGED_FORWARD
+        return compute_phase ? ptx::ld_shared(tmem_ptr_in_smem) : 0;
+#    else
+        return 0;
+#    endif
+    };
 
     // Task scheduler
     auto scheduler = sched::MoEForwardScheduler<
@@ -419,6 +479,9 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         kNumSMs,
         kNumRanks,
         kNumMaxRows>(tokens_per_expert, num_shared_rows, kSharedPoolBlockOffset);
+#    if MEGAMOK_STAGED_FORWARD && MEGAMOK_USE_SCHEDULER_WARP != 2
+    scheduler.set_launch_phase(launch_phase, launch_pass);
+#    endif
 
 #    if MEGAMOK_USE_SCHEDULER_WARP
     sched::WarpPublishedSchedule<decltype(scheduler)> task_source{*task_ring, scheduler};
@@ -466,6 +529,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     {
         // Adjust registers
         cutlass::arch::warpgroup_reg_dealloc<kNumDispatchRegisters>();
+        if (not dispatch_phase and not push_phase)
+            return;
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, warp_idx == 0 && lane_idx == 0, 0u, kProfNumGroups, 0u);   // [prof] Dispatch
 
         // Dispatch warps. The rows come from the row table, built before the launch from the
@@ -490,6 +555,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
             MEGAMOK_DEVICE_ASSERT(false and "warp-specialized forward pool capacity exceeded");
         }
 
+#    if !MEGAMOK_STAGED_FORWARD
         // Barrier before pulling: every rank's inputs are in its symmetric buffer, and every rank has
         // finished the previous launch (whose final reduction read the combine slots this launch writes)
         comm::nvlink_barrier<kNumRanks, kNumSMs, kNumDispatchThreads, kDispatchGridSyncIndex, kBeforeDispatchPullBarrierTag>(
@@ -501,6 +567,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
 
         // Ensure the epilogue barrier cannot run with the pull barrier (both use SM 0's NVLink counters)
         ptx::sync_unaligned(kNumDispatchThreads + kNumEpilogueThreads, kDispatchWithEpilogueBarrierIdx);
+
+#    endif
 
         // Per-slot mbarrier phases, carried from the pulls to the deferred combine (both use the warp's slots)
         uint32_t   phase[kNumPullSlots] = {};
@@ -581,8 +649,11 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
             }
         };
 
-        if (multi_pass)
+        if (dispatch_phase and multi_pass)
         {
+#    if MEGAMOK_STAGED_FORWARD
+            pull_rows(pass_row_begin, pass_row_end, l1_arrival_counts + launch_pass * kNumCounterBlocks);
+#    else
             // Passes (scheduler/moe_forward.cuh): each pass's rows go into the pool from row 0, with the pass's
             // counters; a pass starts once every CTA's epilogue is done with the previous one (its pool rows,
             // gate / up / hidden included, are reused)
@@ -611,12 +682,13 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                 pull_rows(row_begin, row_end, l1_arrival_counts + pass * kNumCounterBlocks);
                 row_begin = row_end, first = end;
             }
+#    endif
         }
-        else if (uniq_peer_rank == nullptr)
+        else if (dispatch_phase and uniq_peer_rank == nullptr)
         {
             pull_rows(0, num_rows, l1_arrival_counts);
         }
-        else
+        else if (dispatch_phase)
         {
             // Rank dedup (SonicMoE's reordering across EP): each (source rank, token) is pulled once and
             // stored into all of its expert rows. Padding rows first, while the buffer holds zeros.
@@ -736,7 +808,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                 retire_unique(prev_row);
         }
 
-        if (y_rows != nullptr and deferred_combine)
+        if (push_phase and y_rows != nullptr and deferred_combine)
         {
             // Deferred per-row combine (moe_forward_deferred_combine.cuh): the L2 epilogue left every routed
             // row's weighted output in y_rows; push the rows to their source ranks' combine slots as their M
@@ -759,7 +831,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                     return static_cast<void*>(sym_buffer.map(dst, peer_rank));
                 });
         }
-        else if (y_rows != nullptr)
+        else if (push_phase and y_rows != nullptr)
         {
             // Pre-reduced combine: once all of a unique's expert rows have left L2 (their M blocks are done),
             // sum them in FP32 (rows ascending: deterministic) and write one row straight into the source
@@ -827,15 +899,19 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
             __threadfence_system();
         }
 
+#    if !MEGAMOK_STAGED_FORWARD
         // Matches the epilogue's barrier after its NVLink barrier (no workspace cleanup here: the arrival
         // counters are zeroed before each launch)
         ptx::sync_unaligned(kNumDispatchThreads + kNumEpilogueThreads, kDispatchWithEpilogueBarrierIdx);
+#    endif
         MEGAMOK_PROFILE_END(profiler_buffer, warp_idx == 0 && lane_idx == 0, 0u, kProfNumGroups, 0u);   // [prof] end Dispatch
     }
     else if (warp_idx == kNumDispatchWarps)
     {
         // Adjust registers
         cutlass::arch::warpgroup_reg_dealloc<kNumNonEpilogueRegisters>();
+        if (not compute_phase)
+            return;
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, lane_idx == 0, 1u, kProfNumGroups, 1u);   // [prof] TMA-A
 
         // GEMM TMA load warp for tokens  (FP16-adapt: no SFA)
@@ -922,6 +998,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     {
         // Adjust registers
         cutlass::arch::warpgroup_reg_dealloc<kNumNonEpilogueRegisters>();
+        if (not compute_phase)
+            return;
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, lane_idx == 0, 2u, kProfNumGroups, 2u);   // [prof] TMA-B
 
         // GEMM TMA load warp for weights  (FP16-adapt: no SFB)
@@ -998,6 +1076,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     {
         // Adjust registers
         cutlass::arch::warpgroup_reg_dealloc<kNumNonEpilogueRegisters>();
+        if (not compute_phase)
+            return;
 #    ifndef MEGAMOK_PROFILE_BLOCKS
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, lane_idx == 0, 3u, kProfNumGroups, 3u);   // [prof] MMA (coarse span)
 #    endif
@@ -1005,6 +1085,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         // GEMM MMA issue warp (only the leader CTA will run)
         if (is_leader_cta)
         {
+            const uint32_t tmem_base = accumulator_base();
             // Make instruction descriptor  (FP16-adapt: plain BF16 UMMA, no block scaling / SF)
             // NOTES: always swap A/B
             auto instr_desc = cute::UMMA::make_instr_desc<
@@ -1099,7 +1180,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                             ptx::SM100_MMA_F16BF16_2x1SM_SS::fma(
                                 b_desc,
                                 a_desc,
-                                accum_stage_idx * UMMA_N,
+                                tmem_base + accum_stage_idx * UMMA_N,
                                 k_block_idx > 0 or k > 0,
                                 runtime_instr_desc);
                         }
@@ -1129,22 +1210,31 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     else if (warp_idx == kNumDispatchWarps + 3)
     {
         cutlass::arch::warpgroup_reg_dealloc<kNumNonEpilogueRegisters>();
-#    if MEGAMOK_USE_SCHEDULER_WARP
+        if (not compute_phase)
+            return;
+#    if MEGAMOK_USE_SCHEDULER_WARP == 2
+        task_source.template produce_clc<BLOCK_M, kNumExpertsPerRank,
+                                         L1_SHAPE_N / BLOCK_N, L1_SHAPE_K / BLOCK_K,
+                                         L2_SHAPE_N / BLOCK_N, L2_SHAPE_K / BLOCK_K>(
+            *clc_scratch, launch_pass, pass_first, pass_end, pass_row_begin);
+#    elif MEGAMOK_USE_SCHEDULER_WARP == 1
         task_source.produce();
 #    endif
     }
     else if (warp_idx >= kNumDispatchWarps + kNumMMANonEpilogueWarps)
     {
         // Adjust registers
+        if (not compute_phase and not reduce_phase)
+            return;
         cutlass::arch::warpgroup_reg_alloc<kNumEpilogueRegisters>();
 #    ifndef MEGAMOK_PROFILE_BLOCKS
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, warp_idx == kNumDispatchWarps + kNumMMANonEpilogueWarps && lane_idx == 0, 4u, kProfNumGroups, 4u);   // [prof] Epilogue (coarse span)
 #    endif
 
-        // NOTES: tensor memory addresses are simplified, as the hardware will ignore the warp index bits,
-        // i.e., no need for `tmem_ptr |= (epilogue_warp_idx * 32) << 16`.
-        // NOTES: we also forbid two CTAs to share the same SM and its tensor memory
+        const uint32_t tmem_base = accumulator_base();
+#    if !MEGAMOK_STAGED_FORWARD
         MEGAMOK_TRAP_ONLY_DEVICE_ASSERT(ptx::ld_shared(tmem_ptr_in_smem) == 0);
+#    endif
 
         // GEMM epilogue warps
         const auto epilogue_warp_idx   = warp_idx - (kNumDispatchWarps + kNumMMANonEpilogueWarps);
@@ -1170,12 +1260,15 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         MEGAMOK_STATIC_ASSERT(STORE_BLOCK_M % ATOM_M == 0, "Invalid store block M");
         MEGAMOK_STATIC_ASSERT(BLOCK_N == 128, "Invalid block N");
 
+#    if !MEGAMOK_STAGED_FORWARD
         // Ensure the epilogue barrier cannot run with the pull barrier
         ptx::sync_unaligned(kNumDispatchThreads + kNumEpilogueThreads, kDispatchWithEpilogueBarrierIdx);
+#    endif
 
         // Persistently schedule over blocks
         uint32_t current_iter_idx = 0;
-        task_source.for_each_block([&](const sched::BlockPhase& block_phase,
+        if (compute_phase)
+            task_source.for_each_block([&](const sched::BlockPhase& block_phase,
                                      const uint32_t&          local_expert_idx,
                                      const uint32_t&          num_k_blocks,
                                      const uint32_t&          m_block_idx,
@@ -1262,7 +1355,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                             ptx::exchange(stored_cached_weight, (j * ATOM_M) % 32 + (lane_idx % 4) * 2 + 1)};
 
                         // Load from TMEM
-                        uint32_t tmem_addr = accum_stage_idx * UMMA_N + epilogue_wg_idx * WG_BLOCK_M + j * ATOM_M;
+                        uint32_t tmem_addr = tmem_base + accum_stage_idx * UMMA_N + epilogue_wg_idx * WG_BLOCK_M + j * ATOM_M;
                         uint32_t values[ATOM_M];
                         cute::SM100_TMEM_LOAD_16dp256b1x::copy(tmem_addr,
                                                                values[0],
@@ -1438,7 +1531,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                     {
                         // Load from TMEM using .16x256b shape to satisfy STSM layout requirements
                         // Start from lane index 0 and 16
-                        uint32_t tmem_addr = accum_stage_idx * UMMA_N + epilogue_wg_idx * WG_BLOCK_M + s * STORE_BLOCK_M + i * ATOM_M;
+                        uint32_t tmem_addr = tmem_base + accum_stage_idx * UMMA_N + epilogue_wg_idx * WG_BLOCK_M + s * STORE_BLOCK_M + i * ATOM_M;
                         uint32_t values[ATOM_M];
                         cute::SM100_TMEM_LOAD_16dp256b1x::copy(tmem_addr,
                                                                values[0],
@@ -1588,7 +1681,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
                                  [&](const uint32_t& pass) {
                                      // Passes: this CTA is done with pass `pass` (its pool reads ended with the GEMMs, its L1 stores were
                                      // waited for before the L2 arrival masks), so the dispatch warps may refill the pool
-                                     if (multi_pass)
+                                     if (not MEGAMOK_STAGED_FORWARD and multi_pass)
                                      {
                                          ptx::sync_aligned(kNumEpilogueThreads, kEpilogueFullBarrierIdx);
                                          if (epilogue_warp_idx == 0 and cute::elect_one_sync())
@@ -1599,9 +1692,12 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
 
         // Deallocate tensor memory
         // NOTES: must be called by the same logical warp ID on both CTAs
-        if (epilogue_warp_idx == 0)
-            Allocator().free(0, kNumTmemCols);
+        if (compute_phase and epilogue_warp_idx == 0)
+            Allocator().free(tmem_base, kNumTmemCols);
+        if (not reduce_phase)
+            return;
 
+#    if !MEGAMOK_STAGED_FORWARD
         // Wait for this CTA's dispatch warps: with the pre-reduced combine they push the rows after the pulls
         ptx::sync_unaligned(kNumDispatchThreads + kNumEpilogueThreads, kDispatchWithEpilogueBarrierIdx);
 
@@ -1612,6 +1708,8 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
             sm_idx,
             epilogue_thread_idx,
             [&]() { ptx::sync_aligned(kNumEpilogueThreads, kEpilogueFullBarrierIdx); });
+
+#    endif
 
         // Combine: reduce top-k results and write back
         // NOTES: reuse shared memory from start up to the barriers

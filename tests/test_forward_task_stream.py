@@ -1,4 +1,4 @@
-"""Run under torchrun with MEGAMOK_EXTRA_DEFINES=-DMEGAMOK_USE_SCHEDULER_WARP=1."""
+"""Run under torchrun with a forward scheduler warp or elastic SM scheduling enabled."""
 
 import os
 
@@ -17,8 +17,9 @@ from .utils import (
 
 
 @pytest.mark.skipif(
-    "-DMEGAMOK_USE_SCHEDULER_WARP=1" not in os.environ.get("MEGAMOK_EXTRA_DEFINES", "").split(),
-    reason="requires the forward scheduler-warp specialization",
+    {"-DMEGAMOK_USE_SCHEDULER_WARP=1", "-DMEGAMOK_USE_SCHEDULER_WARP=2",
+     "-DMEGAMOK_USE_ELASTIC_SM=1"}.isdisjoint(os.environ.get("MEGAMOK_EXTRA_DEFINES", "").split()),
+    reason="requires a scheduler warp or elastic SM scheduling",
 )
 @pytest.mark.parametrize(
     "pool_rows,num_sms,epilogue_threads",

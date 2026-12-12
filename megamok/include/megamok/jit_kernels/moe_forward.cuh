@@ -9,6 +9,7 @@
 #ifndef MEGAMOK_JIT_KERNELS_MOE_FORWARD_CUH_
 #define MEGAMOK_JIT_KERNELS_MOE_FORWARD_CUH_
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -23,6 +24,30 @@
 
 namespace megamok {
 namespace launch {
+
+#if MEGAMOK_STAGED_FORWARD
+// Stream ordering joins all local work before this launch. Elastic mode needs
+// only one CTA to exchange rank signals; fixed mode retains the grid rendezvous.
+template<uint32_t Ranks, uint32_t CTAs, uint32_t Experts, uint32_t Tokens, uint32_t TopK, uint32_t Tag>
+__global__ void forward_rank_gate(const __grid_constant__ layout::SymBuffer<Ranks> sym,
+                                  const int* rows, uint32_t capacity, bool publish_combine_mode)
+{
+    constexpr uint32_t threads = (Ranks + 31) / 32 * 32;
+    if constexpr (Tag == 1)
+    {
+        if (publish_combine_mode && blockIdx.x == 0 && threadIdx.x == 0)
+        {
+            auto* mode = math::advance_ptr<uint32_t>(sym.get_base_ptr(), 1024 - sizeof(uint32_t));
+            *mode = static_cast<uint32_t>(*rows) <= capacity;
+            __threadfence_system();
+        }
+    }
+    __syncthreads();
+    layout::Workspace workspace(sym.get_base_ptr(), Ranks, Experts, Tokens, TopK);
+    comm::nvlink_barrier<Ranks, CTAs, threads, Tag == 1 ? 0 : 1, Tag>(
+        workspace, sym, blockIdx.x, threadIdx.x, [] { __syncthreads(); }, CTAs != 1, CTAs != 1);
+}
+#endif
 
 struct BufferOffsetsV2
 {
@@ -91,7 +116,10 @@ struct InstanceV2
         const uint32_t before_barriers = EXPERT_COUNT + SEND_BUFFER + CD + CD_GU + STAGES * (A + Bw);
         const uint32_t n_barriers      = kDispWarps * 2 + STAGES * 2 + kEpiStages * 2 + kEpiWarps * 2;
         const uint32_t base_bytes = before_barriers + n_barriers * 8u + 64u;
-#if MEGAMOK_USE_SCHEDULER_WARP
+#if MEGAMOK_USE_SCHEDULER_WARP == 2
+        return alignup(base_bytes + sizeof(sched::ForwardTaskRing), alignof(sched::ForwardClcScratch)) +
+               sizeof(sched::ForwardClcScratch);
+#elif MEGAMOK_USE_SCHEDULER_WARP
         return base_bytes + sizeof(sched::ForwardTaskRing);
 #else
         return base_bytes;
@@ -208,7 +236,58 @@ struct InstanceV2
         cfg.attrs              = attr;
         cfg.numAttrs           = 1;
 
+#if MEGAMOK_STAGED_FORWARD
+        // The original profiler allocates tracks for one fixed grid only.
+        if (dbg != nullptr)
+            return cudaErrorNotSupported;
+
+        using Phase = sched::ForwardLaunchPhase;
+        const auto run = [&](Phase phase, uint32_t pass, uint32_t ctas) {
+            cfg.gridDim.x = ctas;
+            return cudaLaunchKernelEx(&cfg, kernel_ptr, y, num_tokens, dbg, peer_rank, peer_token_idx, tokens_per_expert, num_rows, row_weights, l1_arrival, l2_arrival, x_routed, uniq_peer_rank, uniq_peer_token, uniq_rows, comb_meta, pad_rows, dedup_meta, l2_done, y_rows, deferred_combine, allow_multi_pass, pass_done, num_shared_rows, split_weights, expert_maps, sym, tm_l1_acts, tm_l1_weights, tm_l1_output, tm_l2_acts, tm_l2_weights, tm_gate, tm_up, tm_y_rows, tm_x_local, tm_shared_w1, tm_shared_w2, tm_shared_hidden_out, tm_shared_hidden_in, phase, pass);
+        };
+
+        constexpr uint32_t gate_ctas = MEGAMOK_USE_ELASTIC_SM ? 1 : NSMS;
+        constexpr uint32_t gate_threads = (NRANKS + 31) / 32 * 32;
+        const bool pre_reduce = y_rows != nullptr && !deferred_combine;
+        forward_rank_gate<NRANKS, gate_ctas, E, NMaxTok, TOPK, 1>
+            <<<gate_ctas, gate_threads, 0, stream>>>(sym, num_rows, NROWS, pre_reduce);
+        if ((e = cudaGetLastError()) != cudaSuccess)
+            return e;
+
+        // All EP ranks stay asynchronous, including during CUDA graph capture.
+        // The padded row table is on-device. Every adjacent pair of nonempty
+        // greedy passes contains more than NROWS rows in total.
+        constexpr uint64_t max_rows = uint64_t(NMaxTok) * NRANKS * TOPK + uint64_t(LE) * 255;
+        constexpr uint64_t pass_bound = max_rows <= NROWS ? 1 : 2 * (max_rows / NROWS) + 1;
+        const uint32_t passes = allow_multi_pass ? static_cast<uint32_t>(std::min<uint64_t>(LE, pass_bound)) : 1;
+        for (uint32_t pass = 0; pass < passes; ++pass)
+        {
+            if ((e = run(Phase::Dispatch, pass, NSMS)) != cudaSuccess)
+                return e;
+#if MEGAMOK_USE_SCHEDULER_WARP == 2
+            // One two-CTA launch ID per possible output M block, plus the shared
+            // expert in pass zero. Device-side counts identify the valid IDs.
+            constexpr uint32_t routed_blocks = (std::min<uint64_t>(max_rows, NROWS) + BM - 1) / BM;
+            const uint32_t shared_blocks = pass == 0 ? (num_shared_rows + BM - 1) / BM : 0;
+            if ((e = run(Phase::Compute, pass, 2 * (routed_blocks + shared_blocks))) != cudaSuccess)
+                return e;
+#else
+            if ((e = run(Phase::ComputeL1, pass, NSMS)) != cudaSuccess ||
+                (e = run(Phase::ComputeL2, pass, NSMS)) != cudaSuccess)
+                return e;
+#endif
+        }
+        if (y_rows != nullptr && (e = run(Phase::Push, 0, NSMS)) != cudaSuccess)
+            return e;
+        forward_rank_gate<NRANKS, gate_ctas, E, NMaxTok, TOPK, 2>
+            <<<gate_ctas, gate_threads, 0, stream>>>(sym, num_rows, NROWS, false);
+        if ((e = cudaGetLastError()) != cudaSuccess)
+            return e;
+        return run(Phase::Reduce, 0, NSMS);
+#else
         return cudaLaunchKernelEx(&cfg, kernel_ptr, y, num_tokens, dbg, peer_rank, peer_token_idx, tokens_per_expert, num_rows, row_weights, l1_arrival, l2_arrival, x_routed, uniq_peer_rank, uniq_peer_token, uniq_rows, comb_meta, pad_rows, dedup_meta, l2_done, y_rows, deferred_combine, allow_multi_pass, pass_done, num_shared_rows, split_weights, expert_maps, sym, tm_l1_acts, tm_l1_weights, tm_l1_output, tm_l2_acts, tm_l2_weights, tm_gate, tm_up, tm_y_rows, tm_x_local, tm_shared_w1, tm_shared_w2, tm_shared_hidden_out, tm_shared_hidden_in);
+#endif
     }
 };
 

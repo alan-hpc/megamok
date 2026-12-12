@@ -22,7 +22,23 @@ torchrun --standalone --nproc-per-node=8 examples/train_step.py
 
 The wheel includes the CUTLASS headers. Keep `nvcc` available for the first run of each new layer shape. The [training example](examples/train_step.py) builds the routing schedule and runs forward, backward and one SGD update.
 
-To run forward with a dedicated scheduling warp in each CTA, set `MEGAMOK_EXTRA_DEFINES=-DMEGAMOK_USE_SCHEDULER_WARP=1` before starting `torchrun`. The default is `0`. Both modes use the same static tile assignment.
+Forward scheduling has two independent compile-time settings. Both default to `0`.
+
+| Setting | Behavior |
+| --- | --- |
+| `MEGAMOK_USE_SCHEDULER_WARP=0` | Each compute role enumerates its CTA’s static tiles. |
+| `MEGAMOK_USE_SCHEDULER_WARP=1` | One warp per CTA publishes the same static tiles through a two-slot queue. |
+| `MEGAMOK_USE_SCHEDULER_WARP=2` | A two-CTA cluster processes one M block through FC1 and FC2. Its scheduler warps use Blackwell CLC to acquire further M blocks. |
+| `MEGAMOK_USE_ELASTIC_SM=1` | One CTA per rank exchanges the entry and exit signals. Each rank can run with a different number of resident clusters. |
+
+Set the flags before `torchrun`, for example:
+
+```bash
+export MEGAMOK_EXTRA_DEFINES='-DMEGAMOK_USE_SCHEDULER_WARP=2 -DMEGAMOK_USE_ELASTIC_SM=1'
+torchrun --standalone --nproc-per-node=8 examples/train_step.py
+```
+
+Mode 2 or elastic scheduling separates Dispatch, compute and Combine into stream-ordered launches. All EP ranks must participate in the same order, and each rank needs resources for a two-CTA compute cluster. The fixed-grid profiler supports the fused forward path (modes 0 and 1 with elastic scheduling off).
 
 ## Validation
 
