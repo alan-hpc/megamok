@@ -2,7 +2,7 @@
 
 MegaMoK fuses token dispatch, SwiGLU expert computation and output combine for BF16 MoE training on NVIDIA Blackwell GPUs. When a token selects several experts on the same peer GPU, that peer pulls the token once over NVLink. The backward kernel computes gradients for the inputs, router weights and expert weights.
 
-![One token takes the shared expert path locally and a single NVLink transfer feeds two routed experts on a peer GPU.](docs/forward.svg)
+![MegaMoK training architecture, from the expert-parallel routing schedule through the persistent forward kernel to backward gradient computation.](docs/architecture.svg)
 
 ## Build and run
 

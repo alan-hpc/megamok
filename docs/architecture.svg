@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="838" viewBox="0 0 960 838" role="img" aria-labelledby="title desc">
+<title id="title">MegaMoK training architecture</title>
+<desc id="desc">All ranks exchange expert IDs and build a receiver-side schedule. Forward combines deduplicated NVLink pulls, wave-scheduled expert tiles, a local shared expert and per-token reduction. Persistent warps stage operands, compute in pairs of CTAs and run the epilogue. Backward reuses the schedule to compute input, router and expert gradients.</desc>
+<style>text{font-family:Arial,Helvetica,sans-serif}path,polyline{stroke-linejoin:round;stroke-linecap:round}</style><defs>
+<marker id="arrow" markerWidth="6" markerHeight="6" refX="5.3" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M0 0 6 3 0 6z" fill="#516877"/></marker>
+<marker id="peer" markerWidth="6" markerHeight="6" refX="5.3" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M0 0 6 3 0 6z" fill="#176284"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="838" rx="12" fill="#fff" stroke="#cfd8dc"/>
+<text x="25" y="36" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Route preparation</text>
+<rect x="25" y="52" width="910" height="73" rx="7" fill="#f2f5f7" stroke="#d3dde2"/>
+<text x="44" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Top-k expert IDs</text>
+<text x="44" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">per token, per rank</text>
+<path d="M208 88h54" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="282" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">EP all-gather</text>
+<text x="282" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">exchange expert IDs</text>
+<path d="M460 88h51" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="531" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Receiver-side schedule</text>
+<text x="531" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Expert rows, padding and per-peer token deduplication</text>
+<text x="25" y="163" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Forward</text>
+<rect x="25" y="180" width="236" height="252" rx="7" fill="#eff5f8" stroke="#cad9e1"/>
+<rect x="470" y="180" width="465" height="252" rx="7" fill="#f0f6f1" stroke="#c7dacc"/>
+<text x="43" y="207" fill="#176284" font-size="18" font-weight="700" text-anchor="start">Source rank</text>
+<text x="489" y="207" fill="#32634e" font-size="18" font-weight="700" text-anchor="start">Expert rank</text>
+<rect x="44" y="225" width="197" height="41" rx="7" fill="#fff" stroke="#b4cbd7"/>
+<text x="142" y="252" fill="#20333f" font-size="18" font-weight="600" text-anchor="middle">Input token x</text>
+<rect x="44" y="290" width="197" height="42" rx="7" fill="#fff" stroke="#b4cbd7"/>
+<text x="142" y="317" fill="#20333f" font-size="16" font-weight="600" text-anchor="middle">Shared SwiGLU expert</text>
+<rect x="44" y="359" width="197" height="55" rx="7" fill="#deebf2" stroke="#98b9cb"/>
+<text x="142" y="382" fill="#20333f" font-size="17" font-weight="700" text-anchor="middle">Final combine</text>
+<text x="142" y="402" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">one output per token</text>
+<path d="M142 266v21" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M142 332v23" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M241 246H488" fill="none" stroke="#176284" stroke-width="1.8" marker-end="url(#peer)"/>
+<text x="360" y="233" fill="#176284" font-size="16" font-weight="600" text-anchor="middle">One NVLink pull</text>
+<text x="360" y="273" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">per (source rank, token)</text>
+<rect x="490" y="224" width="170" height="49" rx="7" fill="#fff" stroke="#b2cbb9"/>
+<text x="575" y="244" fill="#20333f" font-size="16" font-weight="700" text-anchor="middle">Dispatch by uid</text>
+<text x="575" y="264" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">fan out to expert rows</text>
+<path d="M660 249h43" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="708" y="224" width="203" height="49" rx="7" fill="#fff" stroke="#b2cbb9"/>
+<text x="810" y="245" fill="#20333f" font-size="16" font-weight="700" text-anchor="middle">Routed input rows</text>
+<text x="810" y="265" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">in GPU global memory</text>
+<path d="M810 273v24" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="490" y="301" width="421" height="44" rx="7" fill="#deede3" stroke="#acc7b4"/>
+<text x="700" y="329" fill="#20333f" font-size="17" font-weight="600" text-anchor="middle">FC1 (gate, up)  →  SwiGLU  →  FC2 (down)</text>
+<path d="M700 345v18" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="705" y="390" fill="#20333f" font-size="17" font-weight="600" text-anchor="middle">FC2 epilogue writes routed results</text>
+<path d="M559 386H245" fill="none" stroke="#176284" stroke-width="1.8" marker-end="url(#peer)"/>
+<text x="365" y="371" fill="#176284" font-size="16" font-weight="600" text-anchor="middle">NVLink push</text>
+<text x="25" y="474" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Inside the persistent forward kernel</text>
+<rect x="25" y="491" width="910" height="148" rx="7" fill="#f6f8f5" stroke="#cedacb"/>
+<rect x="45" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="55" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="65" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="75" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="85" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="45" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="55" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="65" y="517" width="8" height="6" rx="1" fill="#649d81" stroke="none"/>
+<rect x="75" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="85" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="45" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="55" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="65" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="75" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<rect x="85" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
+<text x="112" y="527" fill="#32634e" font-size="17" font-weight="700" text-anchor="start">Expert wave</text>
+<text x="237" y="527" fill="#20333f" font-size="17" font-weight="400" text-anchor="start">FC1 / FC2 output tiles (M × N) are assigned to CTAs by static stride.</text>
+<rect x="46" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
+<text x="61" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">TMA warps</text>
+<text x="61" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">Global → shared ring</text>
+<rect x="355" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
+<text x="370" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">MMA warp</text>
+<text x="370" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">2-CTA MMA → TMEM</text>
+<rect x="666" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
+<text x="681" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Epilogue warps</text>
+<text x="681" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">Activate or push results</text>
+<path d="M295 585h55" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M604 585h56" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="25" y="680" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Backward</text>
+<rect x="25" y="697" width="910" height="119" rx="7" fill="#f6f3f8" stroke="#d9d0df"/>
+<text x="45" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Output gradient dY</text>
+<text x="45" y="757" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Reuse forward schedule</text>
+<text x="45" y="780" fill="#435969" font-size="15" font-weight="400" text-anchor="start">and saved context</text>
+<path d="M224 750h47" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="287" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Expert backward</text>
+<text x="287" y="757" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Pull dY, differentiate SwiGLU,</text>
+<text x="287" y="780" fill="#435969" font-size="15" font-weight="400" text-anchor="start">run Dgrad and Wgrad tiles</text>
+<path d="M521 750h43" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="583" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Gradient destinations</text>
+<text x="583" y="757" fill="#20333f" font-size="15" font-weight="400" text-anchor="start">Source rank: input and router-weight gradients</text>
+<text x="583" y="780" fill="#20333f" font-size="15" font-weight="400" text-anchor="start">Expert weights: accumulate FP32 gradients</text>
+</svg>
