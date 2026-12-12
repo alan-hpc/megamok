@@ -7,8 +7,6 @@ MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by
 - **Forward** — Fuse token dispatch, SwiGLU expert computation and output combine in the default kernel. A peer pulls each token once over NVLink, even if several local experts need it.
 - **Backward** — Compute gradients for the input tokens, router weights and expert weights.
 
-![EP data flow for one top-4 token on rank 0: two remote token pulls feed three remote experts, which push weighted results into separate combine slots on rank 0. A local routed expert and shared expert contribute on rank 0.](docs/architecture.svg)
-
 ## Quick start
 
 ### 1. Check the environment
