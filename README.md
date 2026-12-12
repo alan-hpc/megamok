@@ -70,10 +70,10 @@ torchrun --standalone --nproc-per-node=8 examples/train_step.py
 
 ## Forward scheduling
 
-- **GEMM tile assignment** — `MEGAMOK_USE_SCHEDULER_WARP`
-  - `0` (default) — **Static persistent kernel scheduler.** Each compute role independently enumerates the same tiles for its CTA. With 148 CTAs, CTA 68 handles tiles 68, 216, 364, and so on.
-  - `1` — **Static persistent kernel scheduler with a dedicated warp.** Warp 7 in each CTA enumerates the same fixed tile sequence and publishes descriptors through a two-slot queue. The TMA, MMA and epilogue warps read their work from that queue.
-  - `2` — **Dynamic persistent kernel scheduler with a dedicated warp.** The leader CTA’s scheduler warp uses Blackwell Cluster Launch Control (CLC) to claim additional M blocks for its two-CTA cluster. For each M block, the two scheduler warps publish even and odd N tiles to their respective CTA queues, first for FC1 and then for FC2.
+- **Persistent kernel scheduling** — `MEGAMOK_USE_SCHEDULER_WARP`
+  - `0` (default) — **Static.** Each compute role enumerates its CTA’s fixed tiles.
+  - `1` — **Static with a dedicated warp.** Warp 7 publishes the same tiles through a two-slot queue.
+  - `2` — **Dynamic with a dedicated warp.** The leader’s Warp 7 uses Blackwell CLC to claim M blocks for both CTAs to process through FC1 and FC2.
 - **Cross-rank synchronization** — `MEGAMOK_USE_ELASTIC_SM`
   - `0` (default) — The configured CTA grid participates in the rank gate.
   - `1` — One CTA per rank exchanges entry and exit signals. Ranks can have different numbers of resident compute clusters.
