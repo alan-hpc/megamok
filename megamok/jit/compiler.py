@@ -37,7 +37,11 @@ def cutlass_include_dirs(cutlass_dir: str | None, arch: str) -> list[str]:
     instructions into device-side assertions, so such checkouts are rejected.
     """
     explicit = [cutlass_dir, os.environ.get("MEGAMOK_CUTLASS_DIR")]
-    candidates = [INCLUDE_DIR, *[os.environ.get(name) for name in ("CUTLASS_PATH", "CUTLASS_HOME")]]
+    source_root = os.path.dirname(os.path.dirname(INCLUDE_DIR))
+    candidates = [INCLUDE_DIR]
+    if os.path.isfile(os.path.join(source_root, ".gitmodules")):
+        candidates.insert(0, os.path.join(source_root, "3rdparty", "cutlass"))
+    candidates.extend(os.environ.get(name) for name in ("CUTLASS_PATH", "CUTLASS_HOME"))
     try:
         import deep_gemm
 
@@ -68,7 +72,8 @@ def cutlass_include_dirs(cutlass_dir: str | None, arch: str) -> list[str]:
                 dirs.append(util)
             return dirs
     raise RuntimeError(
-        f"MegaMoK's JIT kernels need CUTLASS headers supporting sm_{arch}: pass cutlass_dir "
+        f"MegaMoK needs CUTLASS headers supporting sm_{arch}. In a source checkout run "
+        "git submodule update --init 3rdparty/cutlass, or pass cutlass_dir "
         "(MegaMoKConfig.ws_cutlass_dir) or set MEGAMOK_CUTLASS_DIR"
     )
 
@@ -94,16 +99,18 @@ def build_cutlass_includes(arch: str) -> str:
     return " ".join(f"-I{shlex.quote(path)}" for path in includes)
 
 
-def source_digest() -> str:
-    """Content hash of every kernel source and header: torch's JIT loader only tracks the listed sources,
-    so a header change would otherwise reuse a stale build."""
-    h = hashlib.sha1()
-    for root, _, files in sorted(os.walk(INCLUDE_DIR)):
-        for name in sorted(files):
-            if name.endswith((".cu", ".cuh", ".h", ".hpp", ".cpp")):
-                with open(os.path.join(root, name), "rb") as f:
-                    h.update(name.encode() + f.read())
-    return h.hexdigest()
+def source_digest(cutlass_include: str = INCLUDE_DIR) -> str:
+    """Hash the MegaMoK sources and selected CUTLASS/CuTe headers for the JIT cache."""
+    digest = hashlib.sha1()
+    for base, component in ((INCLUDE_DIR, "megamok"), (cutlass_include, "cutlass"), (cutlass_include, "cute")):
+        for root, _, files in sorted(os.walk(os.path.join(base, component))):
+            for name in sorted(files):
+                if name.endswith((".cu", ".cuh", ".h", ".hpp", ".cpp", ".inl")):
+                    path = os.path.join(root, name)
+                    digest.update(os.path.relpath(path, base).encode() + b"\0")
+                    with open(path, "rb") as source:
+                        digest.update(source.read())
+    return digest.hexdigest()
 
 
 def build(kernel: str, key, defines: list[str], cutlass_dir: str | None = None, verbose: bool = False):
@@ -116,13 +123,13 @@ def build(kernel: str, key, defines: list[str], cutlass_dir: str | None = None, 
     arch = target_arch()
     include_dirs = cutlass_include_dirs(cutlass_dir, arch)
     extra = os.environ.get("MEGAMOK_EXTRA_DEFINES", "")
-    digest = hashlib.sha1(repr((kernel, key, arch, include_dirs, extra, source_digest())).encode()).hexdigest()[:16]
+    digest = hashlib.sha1(repr((kernel, key, arch, include_dirs, extra, source_digest(include_dirs[0]))).encode()).hexdigest()[:16]
     return load(
         name=f"megamok_{kernel}_{digest}",
         sources=[os.path.join(_JIT_KERNELS_DIR, f"{kernel}.cu"), os.path.join(_JIT_KERNELS_DIR, f"{kernel}_api.cpp")],
         extra_cuda_cflags=["-std=c++20", "-O3", "--expt-relaxed-constexpr", "--expt-extended-lambda", "-lineinfo",
                            "-gencode", f"arch=compute_{arch},code=sm_{arch}", *defines, *extra.split()],
-        extra_include_paths=[INCLUDE_DIR, *include_dirs],
+        extra_include_paths=list(dict.fromkeys([*include_dirs, INCLUDE_DIR])),
         extra_ldflags=["-lcuda"],
         verbose=verbose,
     )

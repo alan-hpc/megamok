@@ -1,4 +1,7 @@
 # Adapted and modified for MegaMoK from Mixture-of-Kittens (Apache-2.0).
+include .gitmodules
+include 3rdparty/cutlass/LICENSE.txt
+recursive-include 3rdparty/cutlass/include *
 include Makefile
 include build.sh
 include build_metadata.py

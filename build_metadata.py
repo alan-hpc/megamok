@@ -10,7 +10,7 @@ import tomllib
 
 
 BUILD_INPUTS = (
-    "build.sh", "build_metadata.py", "Makefile", "MANIFEST.in", "pyproject.toml",
+    ".gitmodules", "build.sh", "build_metadata.py", "Makefile", "MANIFEST.in", "pyproject.toml",
     "setup.py", "README.md", "LICENSE", "licenses", "csrc", "megamok", "mok",
 )
 
@@ -25,7 +25,7 @@ def build_info(root: Path) -> dict:
                 ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.PIPE,
             ).strip()
             status = subprocess.check_output(
-                ["git", "status", "--porcelain", "--untracked-files=all", "--", *BUILD_INPUTS],
+                ["git", "status", "--porcelain", "--untracked-files=all", "--", *BUILD_INPUTS, "3rdparty/cutlass"],
                 cwd=root, text=True, stderr=subprocess.PIPE,
             )
             dirty = "1" if status else "0"
@@ -38,7 +38,7 @@ def build_info(root: Path) -> dict:
         raise ValueError("Build provenance requires a full Git commit ID and MEGAMOK_BUILD_DIRTY=0|1")
 
     digest = hashlib.sha256()
-    for name in sorted(BUILD_INPUTS):
+    for name in sorted((*BUILD_INPUTS, "3rdparty/cutlass/include", "3rdparty/cutlass/LICENSE.txt")):
         path = root / name
         files = sorted(path.rglob("*")) if path.is_dir() else [path]
         for source in files:
