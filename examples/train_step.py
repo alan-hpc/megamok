@@ -1,7 +1,7 @@
 """One BF16 expert-parallel MoE training step on a single NVLink node.
 
 After installing the wheel, run from the repository root:
-    torchrun --standalone --nproc-per-node=4 examples/train_step.py
+    torchrun --standalone --nproc-per-node=8 examples/train_step.py
 """
 
 import os

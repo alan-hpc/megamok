@@ -24,11 +24,13 @@ The wheel installs both `megamok` and a BF16 `mok` compatibility package. Use an
 
 ## Run a training step
 
-From the repository root, launch one process per GPU on four peer-accessible GPUs:
+From the repository root, launch one process per GPU on eight peer-accessible GPUs:
 
 ```bash
-torchrun --standalone --nproc-per-node=4 examples/train_step.py
+torchrun --standalone --nproc-per-node=8 examples/train_step.py
 ```
+
+On eight B300 GPUs, the SM103 wheel built from [`c3eecfa`](https://github.com/alan-hpc/megamok/commit/c3eecfa1e82fa538e2bc22fa34bc6bb55d291d06) completed the example with loss `547.662292` using PyTorch 2.11.0a0, CUDA 13.1 and CUTLASS 4.5.1. A separate BF16 reference comparison used the same shape (512 tokens per rank, H=2048, I=512, 16 routed experts, top-2). Across all eight ranks, relative L1 error (sum of absolute differences divided by sum of absolute reference values) was 0.371% for the output and at most 0.426% across eight gradients, within the 1% tolerance.
 
 The [example](examples/train_step.py) constructs synthetic inputs, initializes the EP process group and calls the low-level training API. For a model integration, use the same call sequence:
 
@@ -45,7 +47,7 @@ The [example](examples/train_step.py) constructs synthetic inputs, initializes t
 | Shared gate/up, down | BF16 | `[I, H]`, `[H, I]` |
 | Routed gate/up, down | BF16 | `[E_local, I, H]`, `[E_local, H, I]` |
 
-Start with `H=2048`. The warp-specialized correctness tests cover `I=512, 1024, 2048`. Larger hidden sizes can exceed the kernel's shared-memory budget. Each rank needs at least 512 tokens in multiples of 256. The scheduler accepts EP sizes 1, 4, 8, 16, 32 and 64. The example uses EP4. Keep the number of experts divisible by the EP size and top-k at most 32.
+Start with `H=2048`. The warp-specialized correctness tests cover `I=512, 1024, 2048`. Larger hidden sizes can exceed the kernel's shared-memory budget. Each rank needs at least 512 tokens in multiples of 256. The scheduler accepts EP sizes 1, 4, 8, 16, 32 and 64. The command above uses EP8, with two routed experts per rank. For EP4, change the process count to four. Keep the number of experts divisible by the EP size and top-k at most 32.
 
 ## Workspace and routing
 
