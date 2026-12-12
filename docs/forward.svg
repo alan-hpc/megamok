@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="320" viewBox="0 0 860 320" role="img" aria-labelledby="title desc">
+  <title id="title">One token routed to two experts on the same peer GPU</title>
+  <desc id="desc">The expert rank pulls the token once over NVLink and fans it out locally to two SwiGLU experts. Both routed outputs return to the source rank, which combines them with its shared expert output.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#445664"/></marker>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10z" fill="#146288"/></marker>
+    <style>
+      text {font-family:Arial,Helvetica,sans-serif;fill:#1c303b}
+      .rank {font-size:18px;font-weight:700}
+      .node {font-size:16px;font-weight:600}
+      .caption {font-size:14px;fill:#355568}
+      .small {font-size:13px;fill:#435865}
+      .edge,.transfer {fill:none;stroke-width:2;stroke-linejoin:round}
+      .edge {stroke:#445664;marker-end:url(#arrow)}
+      .transfer {stroke:#146288;marker-end:url(#blue)}
+    </style>
+  </defs>
+  <rect width="860" height="320" rx="12" fill="#fff"/>
+  <rect x="16" y="15" width="215" height="290" rx="10" fill="#f4f8fa" stroke="#c9d5dc"/>
+  <rect x="447" y="15" width="397" height="290" rx="10" fill="#f5f8f5" stroke="#ccdacf"/>
+  <text x="36" y="49" class="rank">Source rank</text>
+  <text x="467" y="49" class="rank">Expert rank</text>
+  <g text-anchor="middle">
+    <rect x="40" y="76" width="166" height="40" rx="6" fill="white" stroke="#a7bdcb"/>
+    <text x="123" y="102" class="node">Input token</text>
+    <rect x="40" y="151" width="166" height="40" rx="6" fill="white" stroke="#a7bdcb"/>
+    <text x="123" y="177" class="node">Shared expert</text>
+    <rect x="40" y="229" width="166" height="45" rx="6" fill="#dfedf4" stroke="#88adbf"/>
+    <text x="123" y="257" class="node">Final combine</text>
+    <text x="339" y="85" class="caption">One NVLink pull</text>
+    <text x="339" y="240" class="caption">Push routed outputs</text>
+    <rect x="469" y="76" width="117" height="40" rx="6" fill="white" stroke="#9ab4a1"/>
+    <text x="527" y="102" class="node">Local rows</text>
+    <rect x="639" y="67" width="178" height="57" rx="6" fill="#e6f1e9" stroke="#97b59e"/>
+    <text x="728" y="90" class="node">Expert 0</text>
+    <text x="728" y="112" class="small">FC1 → SwiGLU → FC2</text>
+    <rect x="639" y="145" width="178" height="57" rx="6" fill="#e6f1e9" stroke="#97b59e"/>
+    <text x="728" y="168" class="node">Expert 1</text>
+    <text x="728" y="190" class="small">FC1 → SwiGLU → FC2</text>
+    <text x="728" y="257" class="node">Routed outputs</text>
+  </g>
+  <path d="M123 116v32" class="edge"/><path d="M123 191v35" class="edge"/>
+  <path d="M206 96h260" class="transfer"/>
+  <path d="M586 96h50" class="edge"/>
+  <path d="M608 96v78h28" class="edge"/>
+  <circle cx="608" cy="96" r="3" fill="#445664"/>
+  <path d="M817 96h13v133h-57v9" class="edge"/>
+  <path d="M704 202v36" class="edge"/>
+  <path d="M656 251H209" class="transfer"/>
+</svg>
