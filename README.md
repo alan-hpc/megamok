@@ -12,6 +12,7 @@ MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by
 ### 1. Check the environment
 
 - **Software**
+
   - Linux
   - Python 3.12+ with development headers
   - CUDA-enabled PyTorch >=2.10, <3
@@ -19,6 +20,7 @@ MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by
   - GNU Make
   - C++20 compiler
 - **Hardware**
+
   - NVIDIA B200 (SM100) or B300 (SM103).
   - For the EP8 example, eight GPUs in one NVLink domain.
 
@@ -71,10 +73,12 @@ torchrun --standalone --nproc-per-node=8 examples/train_step.py
 ## Forward scheduling
 
 - **Persistent kernel scheduling** — `MEGAMOK_USE_SCHEDULER_WARP`
+
   - `0` (default) — **Static.** Each compute role enumerates its CTA’s fixed tiles.
   - `1` — **Static with a dedicated warp.** Warp 7 publishes the same tiles through a two-slot queue.
   - `2` — **Dynamic with a dedicated warp.** The leader’s Warp 7 uses Blackwell CLC to claim M blocks for both CTAs to process through FC1 and FC2.
 - **Cross-rank synchronization** — `MEGAMOK_USE_ELASTIC_SM`
+
   - `0` (default) — The configured CTA grid participates in the rank gate.
   - `1` — One CTA per rank exchanges entry and exit signals. Ranks can have different numbers of resident compute clusters.
 
@@ -91,12 +95,15 @@ MEGAMOK_EXTRA_DEFINES='-DMEGAMOK_USE_SCHEDULER_WARP=2 -DMEGAMOK_USE_ELASTIC_SM=1
 ## Validation
 
 - **Installation and Megatron integration on 8 × B300** — [Tested wheel revision](https://github.com/alan-hpc/megamok/commit/865ef794a77ea5bef9e373585305aa581bf8def8)
+
   - **Wheel** — Built for SM103 with the pinned submodule. After installation outside the source tree, the native and MoK-compatible EP8 examples completed one SGD step with identical loss.
   - **Megatron Core** — One BF16 MoE layer ran forward and autograd backward through the existing MoK adapter. All eight ranks produced finite input gradients and nonzero router, routed-expert and shared-expert weight gradients.
 - **BF16 reference on 8 × B300 (EP8)** — [Tested revision](https://github.com/alan-hpc/megamok/commit/c3eecfa1e82fa538e2bc22fa34bc6bb55d291d06)
+
   - **Workload** — 512 tokens per rank, hidden size 2,048, expert width 512, top-2 routing over 16 experts.
   - **Relative L1 error** — 0.371% for the output and at most 0.426% across eight gradients.
 - **Forward scheduling on 8 × B300 (EP8)** — [Tested revision](https://github.com/alan-hpc/megamok/commit/c6550ecb014aa79e88c86299922e8cb5fc03f654)
+
   - **Equivalence** — All six switch combinations produced bitwise-identical outputs and gradients across nine workloads. Maximum relative L1 error against the BF16 reference was 0.440%.
   - **Partial SM availability** — All three elastic modes completed forward with 4 to 18 SMs per GPU occupied by a separate workload.
 
