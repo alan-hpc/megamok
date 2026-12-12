@@ -21,6 +21,7 @@
 #include <megamok/ptx/tcgen05.cuh>
 #include <megamok/ptx/tma.cuh>
 #include <megamok/ptx/utils.cuh>
+#include <megamok/scheduler/forward_task_stream.cuh>
 #include <megamok/scheduler/moe_forward.cuh>
 
 // Match HybridEP division and BF16 combine rounding. Set either switch to 0
@@ -343,6 +344,10 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     auto combine_barriers    = utils::PatternVisitor([=](const uint32_t& i) { return barrier_start_ptr + (kNumDispatchBarriers + kNumStages * 2 + kNumEpilogueStages * 2 + i); });
     auto tmem_ptr_in_smem    = reinterpret_cast<uint32_t*>(barrier_start_ptr + kNumDispatchBarriers + kNumStages * 2 + kNumEpilogueStages * 2 + kNumEpilogueWarps * 2);
 
+#    if MEGAMOK_USE_SCHEDULER_WARP
+    auto* const task_ring = reinterpret_cast<sched::ForwardTaskRing*>(math::advance_ptr<uint8_t>(tmem_ptr_in_smem, 64));
+#    endif
+
     // A cluster sync is essential for 2CTA tensor memory allocation
     comm::cluster_sync_with_relaxed_arrive();
 
@@ -384,6 +389,10 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
 #    pragma unroll
             for (uint32_t i = 0; i < kNumEpilogueWarps * 2; ++i)
                 combine_barriers[i]->init(1);
+#    if MEGAMOK_USE_SCHEDULER_WARP
+            // TMA-A, TMA-B, all epilogue warps and the leader CTA's MMA warp.
+            task_ring->init(2 + kNumEpilogueWarps + uint32_t(is_leader_cta));
+#    endif
         }
         cutlass::arch::fence_barrier_init();
     }
@@ -410,6 +419,12 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         kNumSMs,
         kNumRanks,
         kNumMaxRows>(tokens_per_expert, num_shared_rows, kSharedPoolBlockOffset);
+
+#    if MEGAMOK_USE_SCHEDULER_WARP
+    sched::WarpPublishedSchedule<decltype(scheduler)> task_source{*task_ring, scheduler};
+#    else
+    auto& task_source = scheduler;
+#    endif
 
     // MMA pipeline and TMA phases
     uint32_t stage_idx = 0, phase = 0;
@@ -824,7 +839,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, lane_idx == 0, 1u, kProfNumGroups, 1u);   // [prof] TMA-A
 
         // GEMM TMA load warp for tokens  (FP16-adapt: no SFA)
-        scheduler.for_each_block([&](const sched::BlockPhase& block_phase,
+        task_source.for_each_block([&](const sched::BlockPhase& block_phase,
                                      const uint32_t&          local_expert_idx,
                                      const uint32_t&          num_k_blocks,
                                      const uint32_t&          m_block_idx,
@@ -910,7 +925,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
         MEGAMOK_PROFILE_BEGIN(profiler_buffer, lane_idx == 0, 2u, kProfNumGroups, 2u);   // [prof] TMA-B
 
         // GEMM TMA load warp for weights  (FP16-adapt: no SFB)
-        scheduler.for_each_block([&](const sched::BlockPhase& block_phase,
+        task_source.for_each_block([&](const sched::BlockPhase& block_phase,
                                      const uint32_t&          local_expert_idx,
                                      const uint32_t&          num_k_blocks,
                                      const uint32_t&          m_block_idx,
@@ -1015,7 +1030,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
 
             // Persistently schedule over blocks
             uint32_t current_iter_idx = 0;
-            scheduler.for_each_block([&](const sched::BlockPhase& block_phase,
+            task_source.for_each_block([&](const sched::BlockPhase& block_phase,
                                          const uint32_t&          local_expert_idx,
                                          const uint32_t&          num_k_blocks,
                                          const uint32_t&          m_block_idx,
@@ -1113,8 +1128,10 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
     }
     else if (warp_idx == kNumDispatchWarps + 3)
     {
-        // Adjust registers
         cutlass::arch::warpgroup_reg_dealloc<kNumNonEpilogueRegisters>();
+#    if MEGAMOK_USE_SCHEDULER_WARP
+        task_source.produce();
+#    endif
     }
     else if (warp_idx >= kNumDispatchWarps + kNumMMANonEpilogueWarps)
     {
@@ -1158,7 +1175,7 @@ CUTLASS_GLOBAL __launch_bounds__(kNumThreads, 1) void sm100_bf16_moe_forward_imp
 
         // Persistently schedule over blocks
         uint32_t current_iter_idx = 0;
-        scheduler.for_each_block([&](const sched::BlockPhase& block_phase,
+        task_source.for_each_block([&](const sched::BlockPhase& block_phase,
                                      const uint32_t&          local_expert_idx,
                                      const uint32_t&          num_k_blocks,
                                      const uint32_t&          m_block_idx,

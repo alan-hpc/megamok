@@ -90,7 +90,12 @@ struct InstanceV2
         const uint32_t CD_GU           = 2 * CD_L1;
         const uint32_t before_barriers = EXPERT_COUNT + SEND_BUFFER + CD + CD_GU + STAGES * (A + Bw);
         const uint32_t n_barriers      = kDispWarps * 2 + STAGES * 2 + kEpiStages * 2 + kEpiWarps * 2;
-        return before_barriers + n_barriers * 8u + 64u;
+        const uint32_t base_bytes = before_barriers + n_barriers * 8u + 64u;
+#if MEGAMOK_USE_SCHEDULER_WARP
+        return base_bytes + sizeof(sched::ForwardTaskRing);
+#else
+        return base_bytes;
+#endif
     }
 
     static BufferOffsetsV2 compute_layout()
