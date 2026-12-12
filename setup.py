@@ -22,6 +22,24 @@ REPO_ROOT = Path(__file__).resolve().parent
 EXTENSION_NAME = "megamok._C"
 
 
+def find_cutlass_license(include: Path) -> Path:
+    # Vendored header trees may sit next to the host project's own LICENSE.
+    candidates = (
+        include / "LICENSE.CUTLASS",
+        include.parent / "LICENSE.txt",
+        include.parent / "LICENSE",
+        include / "LICENSE.txt",
+    )
+    for path in candidates:
+        if path.is_file():
+            text = " ".join(path.read_text().lower().split())
+            if ("nvidia" in text and "redistribution and use in source and binary forms" in text
+                    and "neither the name" in text and "as is" in text):
+                return path
+    raise RuntimeError(f"CUTLASS BSD license missing near {include}. "
+                       "Set MEGAMOK_CUTLASS_DIR to a complete NVIDIA CUTLASS checkout.")
+
+
 class MegaMoKBuildPy(build_py):
     def run(self):
         super().run()
@@ -31,10 +49,7 @@ class MegaMoKBuildPy(build_py):
         destination = Path(self.build_lib) / "megamok" / "include"
         for name in ("cutlass", "cute"):
             shutil.copytree(include / name, destination / name, dirs_exist_ok=True)
-        license_file = next((p for p in (include / "LICENSE.CUTLASS", include.parent / "LICENSE.txt", include.parent / "LICENSE", include / "LICENSE.txt") if p.is_file()), None)
-        if license_file is None:
-            raise RuntimeError(f"CUTLASS license not found near {include}")
-        shutil.copy2(license_file, destination / "LICENSE.CUTLASS")
+        shutil.copy2(find_cutlass_license(include), destination / "LICENSE.CUTLASS")
         provenance = runpy.run_path(str(REPO_ROOT / "build_metadata.py"))["build_info"](REPO_ROOT)
         (Path(self.build_lib) / "megamok" / "build_info.json").write_text(
             json.dumps(provenance, indent=2) + "\n"
