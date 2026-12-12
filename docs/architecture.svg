@@ -1,209 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="496" viewBox="0 0 960 496" role="img" aria-labelledby="title desc">
-<title id="title">MegaMoK on an expert-parallel GPU group</title>
-<desc id="desc">Gathered expert IDs define local rows and tile assignments. The expert rank pulls a unique token over NVLink and fans it out to local experts. Paired CTAs load tiles, multiply, and write results. The source combines routed and shared outputs. During backward, expert ranks pull output gradients, produce weight gradients, and return input and router gradients.</desc>
-<style>text{font-family:Arial,Helvetica,sans-serif}path{stroke-linecap:round;stroke-linejoin:round}</style>
-<defs>
-<marker id="wire" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#273d4e"/></marker>
-<marker id="pull" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#206e9d"/></marker>
-<marker id="grad" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#78568e"/></marker>
-<marker id="tile" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#34745c"/></marker>
-</defs>
-<rect x="0" y="0" width="960" height="496" rx="12" fill="#fff" stroke="#d5dfe2"/>
-<rect x="33" y="24" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="41" y="24" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="49" y="24" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="57" y="24" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="33" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="41" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="49" y="31" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="57" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="33" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="41" y="38" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="49" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<rect x="57" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
-<text x="89" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Top-k IDs</text>
-<path d="M183 36h38" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
-<rect x="237" y="26" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
-<rect x="245" y="23" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
-<rect x="253" y="26" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
-<rect x="261" y="23" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
-<text x="290" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">EP all-gather</text>
-<path d="M415 36h43" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
-<rect x="477" y="24" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="486" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="495" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="504" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="513" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="477" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="486" y="31" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="495" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="504" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="513" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="477" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="486" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="495" y="38" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="504" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<rect x="513" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
-<text x="538" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Expert row table</text>
-<path d="M697 36h73v36" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<rect x="21" y="75" width="239" height="321" rx="10" fill="#f2f7fa" stroke="#bfd2de"/>
-<rect x="410" y="75" width="529" height="321" rx="10" fill="#f1f6f2" stroke="#bfd5c7"/>
-<text x="40" y="106" fill="#206e9d" font-size="21" font-weight="650" text-anchor="start">Source rank</text>
-<text x="430" y="106" fill="#34745c" font-size="21" font-weight="650" text-anchor="start">Expert rank</text>
-<text x="335" y="112" fill="#536979" font-size="15" font-weight="650" text-anchor="middle">NVLink</text>
-<rect x="49" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="62" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="75" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="88" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="101" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="114" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="49" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="62" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="75" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="88" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="101" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="114" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
-<rect x="49" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="62" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="75" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="88" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="101" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="114" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="49" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="62" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="75" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="88" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="101" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<rect x="114" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
-<text x="169" y="155" fill="#273d4e" font-size="17" font-weight="650" text-anchor="middle">Tokens X</text>
-<path d="M207 149h248" stroke="#206e9d" stroke-width="2" fill="none" marker-end="url(#pull)"/>
-<text x="333" y="140" fill="#206e9d" font-size="15" font-weight="400" text-anchor="middle">unique pull</text>
-<rect x="461" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
-<rect x="471" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
-<rect x="481" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
-<rect x="491" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
-<path d="M502 148h24v-17h26" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<path d="M526 148v28h26" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<rect x="559" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="568" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="577" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="586" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="595" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="559" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="568" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="577" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="586" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="595" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="559" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="568" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="577" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="586" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="595" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<text x="616" y="136" fill="#34745c" font-size="15" font-weight="650" text-anchor="start">Expert 0</text>
-<rect x="559" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="568" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="577" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="586" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="595" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="559" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="568" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="577" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="586" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="595" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
-<rect x="559" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="568" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="577" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="586" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<rect x="595" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
-<text x="616" y="181" fill="#34745c" font-size="15" font-weight="650" text-anchor="start">Expert 1</text>
-<text x="820" y="134" fill="#34745c" font-size="16" font-weight="650" text-anchor="middle">Expert wave</text>
-<rect x="755" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="763" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="771" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="779" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="755" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="763" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="771" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
-<rect x="779" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="755" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="763" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="771" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="779" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="798" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="806" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="814" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="822" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="798" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="806" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="814" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
-<rect x="822" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="798" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="806" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="814" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="822" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="841" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="849" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="857" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="865" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="841" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="849" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="857" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
-<rect x="865" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="841" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="849" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="857" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<rect x="865" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
-<path d="M820 178v31" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<path d="M580 190v19" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<rect x="437" y="214" width="478" height="103" rx="7" fill="#fff" stroke="#a8bfb2"/>
-<text x="453" y="238" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Persistent 2-CTA cluster</text>
-<rect x="469" y="266" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
-<rect x="474" y="262" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
-<rect x="479" y="258" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
-<text x="489" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">TMA</text>
-<rect x="617" y="256" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="624" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="631" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="638" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="645" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="617" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="624" y="263" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="631" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="638" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="645" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="617" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="624" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="631" y="270" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="638" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="645" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="617" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="624" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="631" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<rect x="638" y="277" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
-<rect x="645" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
-<text x="637" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">MMA</text>
-<rect x="765" y="262" width="33" height="13" rx="2" fill="#e7e5ef" stroke="#9e91ad"/>
-<rect x="771" y="266" width="33" height="13" rx="2" fill="#e7e5ef" stroke="#9e91ad"/>
-<text x="785" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">Epilogue</text>
-<path d="M523 270h77" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<path d="M666 270h79" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
-<path d="M88 170v43" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
-<rect x="45" y="218" width="190" height="45" rx="5" fill="#fff" stroke="#a8bfcc"/>
-<text x="140" y="246" fill="#273d4e" font-size="17" font-weight="650" text-anchor="middle">Shared expert</text>
-<path d="M140 263v59" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
-<rect x="48" y="327" width="185" height="44" rx="5" fill="#deebf4" stroke="#a5c0d0"/>
-<text x="140" y="355" fill="#273d4e" font-size="18" font-weight="650" text-anchor="middle">Σ    Output Y</text>
-<path d="M788 318v30H237" stroke="#206e9d" stroke-width="2" fill="none" marker-end="url(#pull)"/>
-<text x="897" y="239" fill="#34745c" font-size="15" font-weight="400" text-anchor="end">FC1 → SwiGLU → FC2</text>
-<text x="335" y="338" fill="#206e9d" font-size="15" font-weight="400" text-anchor="middle">routed push</text>
-<rect x="21" y="414" width="918" height="64" rx="7" fill="#f8f5fa" stroke="#d9cede"/>
-<text x="39" y="441" fill="#78568e" font-size="17" font-weight="650" text-anchor="start">Backward</text>
-<text x="177" y="454" fill="#78568e" font-size="19" font-weight="650" text-anchor="middle">dY</text>
-<path d="M202 447h157" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
-<text x="438" y="454" fill="#78568e" font-size="17" font-weight="650" text-anchor="middle">Dgrad / Wgrad</text>
-<path d="M510 447h60" stroke="#78568e" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
-<path d="M570 447v-12h58" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
-<path d="M570 447v16h58" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
-<text x="642" y="440" fill="#273d4e" font-size="15" font-weight="400" text-anchor="start">dX, dRouter → source rank</text>
-<text x="642" y="469" fill="#273d4e" font-size="15" font-weight="400" text-anchor="start">dWeights → expert parameters</text>
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 506" width="1160" height="506" role="img" aria-labelledby="title desc">
+  <title id="title">Expert-parallel data flow for one token</title>
+  <desc id="desc">Rank 0 routes token zero to local E0, E4 and E5 on rank 2, and E9 on rank 4. Each remote peer pulls one copy. Each expert sends its weighted result to its own source slot. Rank 0 adds these results and the local shared expert output.</desc>
+  <defs>
+    <marker id="arrow66529C" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#66529C" />
+    </marker>
+    <marker id="arrow446C93" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#446C93" />
+    </marker>
+    <marker id="arrow146D66" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#146D66" />
+    </marker>
+    <marker id="arrow8F531C" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#8F531C" />
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1160" height="506" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5" />
+  <text x="19" y="33.57" fill="#233B4A" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="29" font-weight="bold">Expert-parallel data flow</text>
+  <text x="19" y="60.94" fill="#516976" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="18" font-weight="normal">One token on rank 0 selects four routed experts across three ranks. Each remote peer pulls the input once.</text>
+  <polyline points="18,77 1141,77" stroke="#B5C2C8" fill="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="21" y="105.43" fill="#233B4A" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Source · rank 0</text>
+  <text x="285.0" y="105.43" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Dispatch pull</text>
+  <text x="526.0" y="105.43" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Expert computation</text>
+  <text x="765.5" y="105.43" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Combine push</text>
+  <text x="993.0" y="105.43" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Source · rank 0</text>
+  <rect x="18" y="119" width="181" height="336" rx="12" fill="#F8F7FC" stroke="#D3CBDF" stroke-width="1.5" />
+  <rect x="849" y="119" width="291" height="336" rx="12" fill="#F5FAF9" stroke="#C3D9D3" stroke-width="1.5" />
+  <rect x="356" y="119" width="337" height="101" rx="12" fill="#F7FAFC" stroke="#C8D5DE" stroke-width="1.5" />
+  <text x="370" y="137.61" fill="#516976" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="17" font-weight="bold">Rank 0  ·  local</text>
+  <rect x="356" y="234" width="337" height="121" rx="12" fill="#F7FAFC" stroke="#C8D5DE" stroke-width="1.5" />
+  <text x="370" y="252.61" fill="#516976" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="17" font-weight="bold">Rank 2  ·  remote peer</text>
+  <rect x="356" y="370" width="337" height="85" rx="11.05" fill="#F7FAFC" stroke="#C8D5DE" stroke-width="1.5" />
+  <text x="370" y="388.61" fill="#516976" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="17" font-weight="bold">Rank 4  ·  remote peer</text>
+  <text x="108.5" y="153.93" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">Local token t₀</text>
+  <rect x="51" y="172" width="117" height="32" rx="4.16" fill="#DBD3F4" stroke="#66529C" stroke-width="1.5" />
+  <text x="109.5" y="194.93" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="21" font-weight="bold">x₀</text>
+  <text x="108.0" y="239.77" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="19" font-weight="bold">Router · top-4</text>
+  <text x="53.5" y="265.45" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="15" font-weight="normal">slot</text>
+  <text x="101.0" y="265.45" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="15" font-weight="normal">expert</text>
+  <text x="153.5" y="265.45" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="15" font-weight="normal">rank</text>
+  <rect x="42" y="279" width="22" height="23" rx="0" fill="#EFEAF8" stroke="none" stroke-width="1.5" />
+  <text x="53.0" y="295.78" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">0</text>
+  <text x="101.0" y="296.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E0</text>
+  <text x="153.5" y="296.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="normal">0</text>
+  <rect x="42" y="310" width="22" height="23" rx="0" fill="#EFEAF8" stroke="none" stroke-width="1.5" />
+  <text x="53.0" y="326.78" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">1</text>
+  <text x="101.0" y="327.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E4</text>
+  <text x="153.5" y="327.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="normal">2</text>
+  <rect x="42" y="341" width="22" height="23" rx="0" fill="#EFEAF8" stroke="none" stroke-width="1.5" />
+  <text x="53.0" y="357.78" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">2</text>
+  <text x="101.0" y="358.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E5</text>
+  <text x="153.5" y="358.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="normal">2</text>
+  <rect x="42" y="372" width="22" height="23" rx="0" fill="#EFEAF8" stroke="none" stroke-width="1.5" />
+  <text x="53.0" y="388.78" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">3</text>
+  <text x="101.0" y="389.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E9</text>
+  <text x="153.5" y="389.44" fill="#233B4A" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="normal">4</text>
+  <text x="109.5" y="432.78" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">(source, token) = (0, 0)</text>
+  <polyline points="168,188 223,188 223,425" stroke="#66529C" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <polyline points="223,188 223,186 379,186" stroke="#66529C" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow66529C)" />
+  <text x="290.0" y="176.28" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">local read</text>
+  <rect x="380" y="171" width="49" height="30" rx="3.9000000000000004" fill="#E5DEF5" stroke="#66529C" stroke-width="1.5" />
+  <text x="404.5" y="192.27" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="19" font-weight="bold">x₀</text>
+  <polyline points="223,304 223,304 379,304" stroke="#66529C" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow66529C)" />
+  <text x="290.0" y="294.28" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">1 NVLink pull</text>
+  <rect x="380" y="289" width="49" height="30" rx="3.9000000000000004" fill="#E5DEF5" stroke="#66529C" stroke-width="1.5" />
+  <text x="404.5" y="310.27" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="19" font-weight="bold">x₀</text>
+  <polyline points="223,425 223,425 379,425" stroke="#66529C" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow66529C)" />
+  <text x="290.0" y="415.28" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">1 NVLink pull</text>
+  <rect x="380" y="410" width="49" height="30" rx="3.9000000000000004" fill="#E5DEF5" stroke="#66529C" stroke-width="1.5" />
+  <text x="404.5" y="431.27" fill="#66529C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="19" font-weight="bold">x₀</text>
+  <polyline points="429,186 460,186 460,162 499,162" stroke="#446C93" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow446C93)" />
+  <polyline points="429,186 460,186 460,199 499,199" stroke="#446C93" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow446C93)" />
+  <polyline points="429,304 460,304 460,278 499,278" stroke="#446C93" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow446C93)" />
+  <polyline points="429,304 460,304 460,328 499,328" stroke="#446C93" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow446C93)" />
+  <polyline points="429,425 499,425" stroke="#446C93" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow446C93)" />
+  <rect x="500" y="147" width="168" height="30" rx="3.9000000000000004" fill="#FCF0DF" stroke="#8F531C" stroke-width="1.5" />
+  <text x="584.0" y="167.94" fill="#8F531C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">Shared expert</text>
+  <polyline points="668,162 859,162" stroke="#8F531C" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow8F531C)" />
+  <rect x="861" y="148" width="115" height="28" rx="3.64" fill="#FCF0DF" stroke="#8F531C" stroke-width="1.5" />
+  <text x="918.5" y="167.28" fill="#8F531C" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="bold">shared · slot 4</text>
+  <polyline points="976,162 991,162" stroke="#8F531C" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="500" y="184" width="168" height="30" rx="3.9000000000000004" fill="#E1F1EC" stroke="#146D66" stroke-width="1.5" />
+  <text x="584.0" y="204.94" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E0 · routed</text>
+  <polyline points="668,199 859,199" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="861" y="185" width="115" height="28" rx="3.64" fill="#E2F3ED" stroke="#146D66" stroke-width="1.5" />
+  <text x="918.5" y="204.28" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="bold">slot 0 · E0</text>
+  <polyline points="976,199 991,199" stroke="#146D66" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="500" y="263" width="168" height="30" rx="3.9000000000000004" fill="#E1F1EC" stroke="#146D66" stroke-width="1.5" />
+  <text x="584.0" y="283.94" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E4 · routed</text>
+  <polyline points="668,278 859,278" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="861" y="264" width="115" height="28" rx="3.64" fill="#E2F3ED" stroke="#146D66" stroke-width="1.5" />
+  <text x="918.5" y="283.28" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="bold">slot 1 · E4</text>
+  <polyline points="976,278 991,278" stroke="#146D66" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="500" y="313" width="168" height="30" rx="3.9000000000000004" fill="#E1F1EC" stroke="#146D66" stroke-width="1.5" />
+  <text x="584.0" y="333.94" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E5 · routed</text>
+  <polyline points="668,328 859,328" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="861" y="314" width="115" height="28" rx="3.64" fill="#E2F3ED" stroke="#146D66" stroke-width="1.5" />
+  <text x="918.5" y="333.28" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="bold">slot 2 · E5</text>
+  <polyline points="976,328 991,328" stroke="#146D66" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="500" y="410" width="168" height="30" rx="3.9000000000000004" fill="#E1F1EC" stroke="#146D66" stroke-width="1.5" />
+  <text x="584.0" y="430.94" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="18" font-weight="bold">E9 · routed</text>
+  <polyline points="668,425 859,425" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="861" y="411" width="115" height="28" rx="3.64" fill="#E2F3ED" stroke="#146D66" stroke-width="1.5" />
+  <text x="918.5" y="430.28" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="bold">slot 3 · E9</text>
+  <polyline points="976,425 991,425" stroke="#146D66" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="767.5" y="149.28" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">local writes</text>
+  <text x="768.0" y="307.78" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">2 remote writes</text>
+  <text x="768.5" y="413.78" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="16" font-weight="normal">1 remote write</text>
+  <polyline points="991,162 991,425" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <polyline points="991,289 1006,289" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="1007" y="267" width="46" height="44" rx="5.720000000000001" fill="#E1F1EC" stroke="#146D66" stroke-width="1.5" />
+  <text x="1030.0" y="297.25" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="25" font-weight="bold">Σ</text>
+  <polyline points="1053,289 1074,289" stroke="#146D66" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow146D66)" />
+  <rect x="1075" y="272" width="50" height="34" rx="4.42" fill="#D5EBE3" stroke="#146D66" stroke-width="1.5" />
+  <text x="1100.0" y="296.26" fill="#146D66" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="22" font-weight="bold">y₀</text>
+  <text x="1062.0" y="336.17" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="17" font-weight="normal">Final combine</text>
+  <text x="1062.0" y="356.06" fill="#516976" text-anchor="middle" font-family="Times New Roman, Times, serif" font-size="17" font-weight="normal">on rank 0</text>
+  <polyline points="18,468 1141,468" stroke="#CBD6DA" fill="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="21" y="494.11" fill="#516976" text-anchor="start" font-family="Times New Roman, Times, serif" font-size="17" font-weight="normal">Per-row combine  ·  Each routed slot holds a weighted expert output. The shared expert adds one local contribution.</text>
 </svg>

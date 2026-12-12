@@ -1,28 +1,25 @@
 # MegaMoK
 
-MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by DeepSeek’s MegaMoE, Mixture-of-Kittens (MoK) and SonicMoE. Megatron-LM installations that already use MoK can switch to MegaMoK through the same Python interface.
+MegaMoK is a BF16 MoE training megakernel for NVIDIA Blackwell GPUs, inspired by [DeepSeek’s MegaMoE](https://github.com/deepseek-ai/DeepGEMM/blob/main/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_mega_moe_inference.cuh), [Mixture-of-Kittens (MoK)](https://github.com/cursor/mixture-of-kittens) and [SonicMoE](https://github.com/Dao-AILab/sonic-moe). [Megatron-LM](https://github.com/NVIDIA/Megatron-LM) installations that already use MoK can switch to MegaMoK through the same Python interface.
 
 ![Warp roles in the default 16-warp MegaMoK forward CTA on B300](docs/forward-warps.svg)
-
-[Edit the warp diagram](docs/forward-warps.drawio)
 
 - **Forward** — Fuse token dispatch, SwiGLU expert computation and output combine in the default kernel. A peer pulls each token once over NVLink, even if several local experts need it.
 - **Backward** — Compute gradients for the input tokens, router weights and expert weights.
 
-<details>
-<summary>Expert-parallel training architecture</summary>
-
-![Expert-parallel routing, forward computation and gradient flow](docs/architecture.svg)
-
-</details>
+![EP data flow for one top-4 token on rank 0: two remote token pulls feed three remote experts, which push weighted results into separate combine slots on rank 0. A local routed expert and shared expert contribute on rank 0.](docs/architecture.svg)
 
 ## Quick start
 
 ### 1. Check the environment
 
 - **Software**
-  - Linux, Python 3.12+ with development headers, and CUDA-enabled PyTorch 2.10 or later in the 2.x series.
-  - CUDA 13.x toolkit matching PyTorch’s CUDA major and minor version, GNU Make and a C++20 compiler.
+  - Linux
+  - Python 3.12+ with development headers
+  - CUDA-enabled PyTorch >=2.10, <3
+  - CUDA 13.x toolkit matching PyTorch’s CUDA major and minor version
+  - GNU Make
+  - C++20 compiler
 - **Hardware**
   - NVIDIA B200 (SM100) or B300 (SM103).
   - For the EP8 example, eight GPUs in one NVLink domain.
