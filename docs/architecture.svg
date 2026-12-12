@@ -1,93 +1,209 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="838" viewBox="0 0 960 838" role="img" aria-labelledby="title desc">
-<title id="title">MegaMoK training architecture</title>
-<desc id="desc">All ranks exchange expert IDs and build a receiver-side schedule. Forward combines deduplicated NVLink pulls, wave-scheduled expert tiles, a local shared expert and per-token reduction. Persistent warps stage operands, compute in pairs of CTAs and run the epilogue. Backward reuses the schedule to compute input, router and expert gradients.</desc>
-<style>text{font-family:Arial,Helvetica,sans-serif}path,polyline{stroke-linejoin:round;stroke-linecap:round}</style><defs>
-<marker id="arrow" markerWidth="6" markerHeight="6" refX="5.3" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M0 0 6 3 0 6z" fill="#516877"/></marker>
-<marker id="peer" markerWidth="6" markerHeight="6" refX="5.3" refY="3" orient="auto" viewBox="0 0 6 6"><path d="M0 0 6 3 0 6z" fill="#176284"/></marker>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="496" viewBox="0 0 960 496" role="img" aria-labelledby="title desc">
+<title id="title">MegaMoK on an expert-parallel GPU group</title>
+<desc id="desc">Gathered expert IDs define local rows and tile assignments. The expert rank pulls a unique token over NVLink and fans it out to local experts. Paired CTAs load tiles, multiply, and write results. The source combines routed and shared outputs. During backward, expert ranks pull output gradients, produce weight gradients, and return input and router gradients.</desc>
+<style>text{font-family:Arial,Helvetica,sans-serif}path{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="wire" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#273d4e"/></marker>
+<marker id="pull" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#206e9d"/></marker>
+<marker id="grad" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#78568e"/></marker>
+<marker id="tile" viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#34745c"/></marker>
 </defs>
-<rect x="0" y="0" width="960" height="838" rx="12" fill="#fff" stroke="#cfd8dc"/>
-<text x="25" y="36" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Route preparation</text>
-<rect x="25" y="52" width="910" height="73" rx="7" fill="#f2f5f7" stroke="#d3dde2"/>
-<text x="44" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Top-k expert IDs</text>
-<text x="44" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">per token, per rank</text>
-<path d="M208 88h54" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="282" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">EP all-gather</text>
-<text x="282" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">exchange expert IDs</text>
-<path d="M460 88h51" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="531" y="82" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Receiver-side schedule</text>
-<text x="531" y="105" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Expert rows, padding and per-peer token deduplication</text>
-<text x="25" y="163" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Forward</text>
-<rect x="25" y="180" width="236" height="252" rx="7" fill="#eff5f8" stroke="#cad9e1"/>
-<rect x="470" y="180" width="465" height="252" rx="7" fill="#f0f6f1" stroke="#c7dacc"/>
-<text x="43" y="207" fill="#176284" font-size="18" font-weight="700" text-anchor="start">Source rank</text>
-<text x="489" y="207" fill="#32634e" font-size="18" font-weight="700" text-anchor="start">Expert rank</text>
-<rect x="44" y="225" width="197" height="41" rx="7" fill="#fff" stroke="#b4cbd7"/>
-<text x="142" y="252" fill="#20333f" font-size="18" font-weight="600" text-anchor="middle">Input token x</text>
-<rect x="44" y="290" width="197" height="42" rx="7" fill="#fff" stroke="#b4cbd7"/>
-<text x="142" y="317" fill="#20333f" font-size="16" font-weight="600" text-anchor="middle">Shared SwiGLU expert</text>
-<rect x="44" y="359" width="197" height="55" rx="7" fill="#deebf2" stroke="#98b9cb"/>
-<text x="142" y="382" fill="#20333f" font-size="17" font-weight="700" text-anchor="middle">Final combine</text>
-<text x="142" y="402" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">one output per token</text>
-<path d="M142 266v21" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M142 332v23" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M241 246H488" fill="none" stroke="#176284" stroke-width="1.8" marker-end="url(#peer)"/>
-<text x="360" y="233" fill="#176284" font-size="16" font-weight="600" text-anchor="middle">One NVLink pull</text>
-<text x="360" y="273" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">per (source rank, token)</text>
-<rect x="490" y="224" width="170" height="49" rx="7" fill="#fff" stroke="#b2cbb9"/>
-<text x="575" y="244" fill="#20333f" font-size="16" font-weight="700" text-anchor="middle">Dispatch by uid</text>
-<text x="575" y="264" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">fan out to expert rows</text>
-<path d="M660 249h43" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<rect x="708" y="224" width="203" height="49" rx="7" fill="#fff" stroke="#b2cbb9"/>
-<text x="810" y="245" fill="#20333f" font-size="16" font-weight="700" text-anchor="middle">Routed input rows</text>
-<text x="810" y="265" fill="#435969" font-size="14" font-weight="400" text-anchor="middle">in GPU global memory</text>
-<path d="M810 273v24" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<rect x="490" y="301" width="421" height="44" rx="7" fill="#deede3" stroke="#acc7b4"/>
-<text x="700" y="329" fill="#20333f" font-size="17" font-weight="600" text-anchor="middle">FC1 (gate, up)  →  SwiGLU  →  FC2 (down)</text>
-<path d="M700 345v18" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="705" y="390" fill="#20333f" font-size="17" font-weight="600" text-anchor="middle">FC2 epilogue writes routed results</text>
-<path d="M559 386H245" fill="none" stroke="#176284" stroke-width="1.8" marker-end="url(#peer)"/>
-<text x="365" y="371" fill="#176284" font-size="16" font-weight="600" text-anchor="middle">NVLink push</text>
-<text x="25" y="474" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Inside the persistent forward kernel</text>
-<rect x="25" y="491" width="910" height="148" rx="7" fill="#f6f8f5" stroke="#cedacb"/>
-<rect x="45" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="55" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="65" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="75" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="85" y="509" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="45" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="55" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="65" y="517" width="8" height="6" rx="1" fill="#649d81" stroke="none"/>
-<rect x="75" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="85" y="517" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="45" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="55" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="65" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="75" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<rect x="85" y="525" width="8" height="6" rx="1" fill="#d6e5dc" stroke="none"/>
-<text x="112" y="527" fill="#32634e" font-size="17" font-weight="700" text-anchor="start">Expert wave</text>
-<text x="237" y="527" fill="#20333f" font-size="17" font-weight="400" text-anchor="start">FC1 / FC2 output tiles (M × N) are assigned to CTAs by static stride.</text>
-<rect x="46" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
-<text x="61" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">TMA warps</text>
-<text x="61" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">Global → shared ring</text>
-<rect x="355" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
-<text x="370" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">MMA warp</text>
-<text x="370" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">2-CTA MMA → TMEM</text>
-<rect x="666" y="550" width="248" height="69" rx="7" fill="#fff" stroke="#b9cbbc"/>
-<text x="681" y="577" fill="#20333f" font-size="17" font-weight="700" text-anchor="start">Epilogue warps</text>
-<text x="681" y="602" fill="#435969" font-size="16" font-weight="400" text-anchor="start">Activate or push results</text>
-<path d="M295 585h55" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<path d="M604 585h56" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="25" y="680" fill="#20333f" font-size="23" font-weight="700" text-anchor="start">Backward</text>
-<rect x="25" y="697" width="910" height="119" rx="7" fill="#f6f3f8" stroke="#d9d0df"/>
-<text x="45" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Output gradient dY</text>
-<text x="45" y="757" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Reuse forward schedule</text>
-<text x="45" y="780" fill="#435969" font-size="15" font-weight="400" text-anchor="start">and saved context</text>
-<path d="M224 750h47" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="287" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Expert backward</text>
-<text x="287" y="757" fill="#435969" font-size="15" font-weight="400" text-anchor="start">Pull dY, differentiate SwiGLU,</text>
-<text x="287" y="780" fill="#435969" font-size="15" font-weight="400" text-anchor="start">run Dgrad and Wgrad tiles</text>
-<path d="M521 750h43" fill="none" stroke="#516877" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="583" y="729" fill="#6e5083" font-size="18" font-weight="700" text-anchor="start">Gradient destinations</text>
-<text x="583" y="757" fill="#20333f" font-size="15" font-weight="400" text-anchor="start">Source rank: input and router-weight gradients</text>
-<text x="583" y="780" fill="#20333f" font-size="15" font-weight="400" text-anchor="start">Expert weights: accumulate FP32 gradients</text>
+<rect x="0" y="0" width="960" height="496" rx="12" fill="#fff" stroke="#d5dfe2"/>
+<rect x="33" y="24" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="41" y="24" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="49" y="24" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="57" y="24" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="33" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="41" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="49" y="31" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="57" y="31" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="33" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="41" y="38" width="6.5" height="5.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="49" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<rect x="57" y="38" width="6.5" height="5.5" rx="1" fill="#d9e7ee" stroke="none"/>
+<text x="89" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Top-k IDs</text>
+<path d="M183 36h38" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
+<rect x="237" y="26" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
+<rect x="245" y="23" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
+<rect x="253" y="26" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
+<rect x="261" y="23" width="14" height="15" rx="2" fill="#eef3f5" stroke="#778f9e"/>
+<text x="290" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">EP all-gather</text>
+<path d="M415 36h43" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
+<rect x="477" y="24" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="486" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="495" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="504" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="513" y="24" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="477" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="486" y="31" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="495" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="504" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="513" y="31" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="477" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="486" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="495" y="38" width="7.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="504" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<rect x="513" y="38" width="7.5" height="5.5" rx="1" fill="#d2e4d9" stroke="none"/>
+<text x="538" y="42" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Expert row table</text>
+<path d="M697 36h73v36" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<rect x="21" y="75" width="239" height="321" rx="10" fill="#f2f7fa" stroke="#bfd2de"/>
+<rect x="410" y="75" width="529" height="321" rx="10" fill="#f1f6f2" stroke="#bfd5c7"/>
+<text x="40" y="106" fill="#206e9d" font-size="21" font-weight="650" text-anchor="start">Source rank</text>
+<text x="430" y="106" fill="#34745c" font-size="21" font-weight="650" text-anchor="start">Expert rank</text>
+<text x="335" y="112" fill="#536979" font-size="15" font-weight="650" text-anchor="middle">NVLink</text>
+<rect x="49" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="62" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="75" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="88" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="101" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="114" y="132" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="49" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="62" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="75" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="88" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="101" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="114" y="141" width="11.5" height="7.5" rx="1" fill="#206e9d" stroke="none"/>
+<rect x="49" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="62" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="75" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="88" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="101" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="114" y="150" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="49" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="62" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="75" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="88" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="101" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<rect x="114" y="159" width="11.5" height="7.5" rx="1" fill="#c7dbe7" stroke="none"/>
+<text x="169" y="155" fill="#273d4e" font-size="17" font-weight="650" text-anchor="middle">Tokens X</text>
+<path d="M207 149h248" stroke="#206e9d" stroke-width="2" fill="none" marker-end="url(#pull)"/>
+<text x="333" y="140" fill="#206e9d" font-size="15" font-weight="400" text-anchor="middle">unique pull</text>
+<rect x="461" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
+<rect x="471" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
+<rect x="481" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
+<rect x="491" y="142" width="8.5" height="11.5" rx="1" fill="#67a3c2" stroke="none"/>
+<path d="M502 148h24v-17h26" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<path d="M526 148v28h26" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<rect x="559" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="568" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="577" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="586" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="595" y="119" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="559" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="568" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="577" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="586" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="595" y="127" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="559" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="568" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="577" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="586" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="595" y="135" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<text x="616" y="136" fill="#34745c" font-size="15" font-weight="650" text-anchor="start">Expert 0</text>
+<rect x="559" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="568" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="577" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="586" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="595" y="164" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="559" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="568" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="577" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="586" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="595" y="172" width="7.5" height="6.5" rx="1" fill="#6ba88a" stroke="none"/>
+<rect x="559" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="568" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="577" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="586" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<rect x="595" y="180" width="7.5" height="6.5" rx="1" fill="#d6e5db" stroke="none"/>
+<text x="616" y="181" fill="#34745c" font-size="15" font-weight="650" text-anchor="start">Expert 1</text>
+<text x="820" y="134" fill="#34745c" font-size="16" font-weight="650" text-anchor="middle">Expert wave</text>
+<rect x="755" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="763" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="771" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="779" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="755" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="763" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="771" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
+<rect x="779" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="755" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="763" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="771" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="779" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="798" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="806" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="814" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="822" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="798" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="806" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="814" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
+<rect x="822" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="798" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="806" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="814" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="822" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="841" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="849" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="857" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="865" y="146" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="841" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="849" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="857" y="154" width="6.5" height="6.5" rx="1" fill="#458365" stroke="none"/>
+<rect x="865" y="154" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="841" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="849" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="857" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<rect x="865" y="162" width="6.5" height="6.5" rx="1" fill="#cbded2" stroke="none"/>
+<path d="M820 178v31" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<path d="M580 190v19" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<rect x="437" y="214" width="478" height="103" rx="7" fill="#fff" stroke="#a8bfb2"/>
+<text x="453" y="238" fill="#273d4e" font-size="17" font-weight="650" text-anchor="start">Persistent 2-CTA cluster</text>
+<rect x="469" y="266" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
+<rect x="474" y="262" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
+<rect x="479" y="258" width="35" height="14" rx="2" fill="#dfebe5" stroke="#819c8c"/>
+<text x="489" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">TMA</text>
+<rect x="617" y="256" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="624" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="631" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="638" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="645" y="256" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="617" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="624" y="263" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="631" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="638" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="645" y="263" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="617" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="624" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="631" y="270" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="638" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="645" y="270" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="617" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="624" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="631" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<rect x="638" y="277" width="5.5" height="5.5" rx="1" fill="#34745c" stroke="none"/>
+<rect x="645" y="277" width="5.5" height="5.5" rx="1" fill="#c3daca" stroke="none"/>
+<text x="637" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">MMA</text>
+<rect x="765" y="262" width="33" height="13" rx="2" fill="#e7e5ef" stroke="#9e91ad"/>
+<rect x="771" y="266" width="33" height="13" rx="2" fill="#e7e5ef" stroke="#9e91ad"/>
+<text x="785" y="303" fill="#273d4e" font-size="15" font-weight="650" text-anchor="middle">Epilogue</text>
+<path d="M523 270h77" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<path d="M666 270h79" stroke="#34745c" stroke-width="2" fill="none" marker-end="url(#tile)"/>
+<path d="M88 170v43" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
+<rect x="45" y="218" width="190" height="45" rx="5" fill="#fff" stroke="#a8bfcc"/>
+<text x="140" y="246" fill="#273d4e" font-size="17" font-weight="650" text-anchor="middle">Shared expert</text>
+<path d="M140 263v59" stroke="#273d4e" stroke-width="2" fill="none" marker-end="url(#wire)"/>
+<rect x="48" y="327" width="185" height="44" rx="5" fill="#deebf4" stroke="#a5c0d0"/>
+<text x="140" y="355" fill="#273d4e" font-size="18" font-weight="650" text-anchor="middle">Σ    Output Y</text>
+<path d="M788 318v30H237" stroke="#206e9d" stroke-width="2" fill="none" marker-end="url(#pull)"/>
+<text x="897" y="239" fill="#34745c" font-size="15" font-weight="400" text-anchor="end">FC1 → SwiGLU → FC2</text>
+<text x="335" y="338" fill="#206e9d" font-size="15" font-weight="400" text-anchor="middle">routed push</text>
+<rect x="21" y="414" width="918" height="64" rx="7" fill="#f8f5fa" stroke="#d9cede"/>
+<text x="39" y="441" fill="#78568e" font-size="17" font-weight="650" text-anchor="start">Backward</text>
+<text x="177" y="454" fill="#78568e" font-size="19" font-weight="650" text-anchor="middle">dY</text>
+<path d="M202 447h157" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
+<text x="438" y="454" fill="#78568e" font-size="17" font-weight="650" text-anchor="middle">Dgrad / Wgrad</text>
+<path d="M510 447h60" stroke="#78568e" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+<path d="M570 447v-12h58" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
+<path d="M570 447v16h58" stroke="#78568e" stroke-width="2" fill="none" marker-end="url(#grad)" stroke-dasharray="5 4"/>
+<text x="642" y="440" fill="#273d4e" font-size="15" font-weight="400" text-anchor="start">dX, dRouter → source rank</text>
+<text x="642" y="469" fill="#273d4e" font-size="15" font-weight="400" text-anchor="start">dWeights → expert parameters</text>
 </svg>
